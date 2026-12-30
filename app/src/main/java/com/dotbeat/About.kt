@@ -10,6 +10,7 @@ object About {
     "Good to know" to "The Essential Key does not work while the screen is fully off. Some songs have no lyrics. Spotify's own lyrics cannot be read by other apps.",
     "Coming ideas" to "Backup and restore of settings, schedules by time of day, more widget styles and more languages on the dot font.",
     "AI" to "Optional. Uses your own OpenAI-compatible API. Nothing is sent unless you use an AI button.",
-    "What's new in 16.0" to "AI questions, voice notes, weather advice, AI toy maker and an Ask AI key action."
+    "What's new in 17.0" to "Fixed the repeating ring with live lyrics, and added a switch for it.",
+    "Added in 16.0" to "AI questions, voice notes, weather advice, AI toy maker and an Ask AI key action."
   )
 }

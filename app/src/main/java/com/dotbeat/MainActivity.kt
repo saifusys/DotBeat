@@ -183,7 +183,7 @@ class MainActivity : Activity() {
     if (name.isEmpty() || name in listOf("Lyrics", "Clock", "Visualizer")) box.addView(Preview(this), LinearLayout.LayoutParams(-1, 620))
     when (name) {
       "" -> {
-        text("Made by Saifudheen  \u2022  16.0", 13f, Color.GRAY)
+        text("Made by Saifudheen  \u2022  17.0", 13f, Color.GRAY)
         brightness()
         toggle("Glyph output off", "off", false)
         val status = text("", 13f, Color.GRAY)
@@ -202,6 +202,7 @@ class MainActivity : Activity() {
         cycle("Animation", "anim", listOf("None", "Slide up", "Typewriter", "Blink in", "Drop down", "Fade", "Rain in", "Curtain", "Glitch", "Wave"))
         slider("Timing (10 = normal)", "offset", 0, 30, 10); slider("Scroll speed", "speed", 4, 35, 14)
         toggle("Song progress ring", "ring", false)
+        toggle("Ring animation when the song changes", "intro", false)
         field("Custom lyrics API (blank = lrclib.net)", "api", "Save API")
         cycle("Provider order", "order", listOf("LRCLIB first", "NetEase first", "KuGou first"))
         toggle("Use custom API", "p_custom", true); toggle("LRCLIB", "p_lrclib", true); toggle("NetEase (unofficial)", "p_netease", false); toggle("KuGou (unofficial)", "p_kugou", false)

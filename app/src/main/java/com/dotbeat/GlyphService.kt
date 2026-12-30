@@ -134,7 +134,7 @@ class GlyphService : NotificationListenerService() {
     else if (m != null && d != null && title != null) {
       val artist = d.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: ""
       var line = ""; var frac = 0f
-      if (mode == 0 && p.getBoolean("lyricsOn", true)) {
+      if (mode == 0 && p.getBoolean("lyricsOn", true) && p.getInt("lyric", 0) != 3) {
         val ly = Lyrics.get(title, artist, d.getLong(MediaMetadata.METADATA_KEY_DURATION), p)
         val st = m.playbackState!!
         Shared.line = ""
@@ -152,7 +152,7 @@ class GlyphService : NotificationListenerService() {
       Shared.line = line
       if (line.isNotEmpty()) line = p.getString("lfmt", "")!!.ifEmpty { "{lrc}" }.replace("{lrc}", line)
       val words2 = line.split(" ")
-      val gap = mode == 0 && line.isEmpty() && Lyrics.has
+      val gap = mode == 0 && p.getInt("lyric", 0) != 3 && line.isEmpty() && Lyrics.has
       if (gap) { val f = p.getString("inst", "")!!.ifEmpty { "..." }.split("|"); text(f[((now / 700) % f.size).toInt()].replace("{t}", title).replace("{a}", artist), null) }
       else if (line.isNotEmpty() && p.getInt("lyric", 0) == 1) text(words[(frac * words.size).toInt().coerceAtMost(words.lastIndex)], null)
       else if (line.isNotEmpty() && p.getInt("lyric", 0) == 2) words.chunked(2).let { text(it[(frac * it.size).toInt().coerceAtMost(it.lastIndex)].joinToString(" "), null) }
@@ -160,8 +160,9 @@ class GlyphService : NotificationListenerService() {
       else if (line.isNotEmpty()) text(line, frac) else text(p.getString("tfmt", "")!!.ifEmpty { "{t} - {a}" }.replace("{t}", title).replace("{a}", artist), null)
     } else if (Shared.toy || p.getBoolean("idle", false)) clock() else on = false
     if (!(mode == 2 && m != null)) stopVis()
-    if (title != null && title != song) { song = title; songAt = now }
-    if (p.getBoolean("intro", true) && now - songAt < 600 && Shared.cam == null) {
+    val length = d?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+    if (length > 0 && length.toString() != song) { song = length.toString(); songAt = now }
+    if (p.getBoolean("intro", false) && now - songAt < 600 && Shared.cam == null) {
       bmp.eraseColor(0); cv.setMatrix(null)
       paint.style = Paint.Style.STROKE; paint.strokeWidth = 2f
       cv.drawCircle(n / 2f, n / 2f, (now - songAt) / 600f * n / 2f, paint)
