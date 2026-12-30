@@ -20,138 +20,70 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Check signing secrets
-        shell: bash
+      - name: Check project and signing secrets
         run: |
+          test -f app/build.gradle
           test -n "$KEYSTORE_BASE64" || {
-            echo "::error::Missing KEYSTORE_BASE64 secret"
+            echo "::error::KEYSTORE_BASE64 secret is missing"
             exit 1
           }
-
           test -n "$KEYSTORE_PASSWORD" || {
-            echo "::error::Missing KEYSTORE_PASSWORD secret"
+            echo "::error::KEYSTORE_PASSWORD secret is missing"
             exit 1
           }
 
-      - name: Extract DotBeat project
-        shell: bash
+      - name: Verify DotBeat version
         run: |
-          if [ -f dotbeat-update.zip ]; then
-            rm -rf app
-            unzip -oq dotbeat-update.zip -d .
-            rm dotbeat-update.zip
-          fi
-
-          test -f app/build.gradle || {
-            echo "::error::Project app/build.gradle not found"
+          grep -q "versionName '13.0'" app/build.gradle || {
+            echo "::error::Version is not 13.0"
             exit 1
           }
 
-          {
-            echo ".gradle/"
-            echo "**/build/"
-            echo "*.aar"
-            echo "*.jks"
-            echo "*.p12"
-            echo "key*.p12"
-            echo "DotBeat.apk"
-          } >> .gitignore
-
-      - name: Set version to 13.0
-        shell: bash
-        run: |
-          python3 - <<'PY'
-          import re
-          from pathlib import Path
-
-          p = Path("app/build.gradle")
-          s = p.read_text()
-
-          s, count = re.subn(
-              r"versionName\s+['\"][^'\"]+['\"]",
-              "versionName '13.0'",
-              s
-          )
-
-          if count != 1:
-              raise SystemExit(
-                  f"Expected one versionName entry, found {count}"
-              )
-
-          s = re.sub(
-              r"versionCode\s*\(.*?\)",
-              "versionCode((System.getenv('VC') ?: '10000').toInteger())",
-              s,
-              count=1
-          )
-
-          p.write_text(s)
-          print("DotBeat version set to 13.0")
-          PY
-
-          grep -E "versionCode|versionName" app/build.gradle
-
-      - name: Save updated source to GitHub
-        shell: bash
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          git add -A
-
-          if ! git diff --cached --quiet; then
-            git commit -m "Update DotBeat source to version 13.0"
-            git push
-          fi
-
-      - name: Download Glyph Matrix SDK
-        run: |
-          mkdir -p app/libs
-
-          curl -fL \
-            -o app/libs/glyph-matrix-sdk-2.0.aar \
-            https://github.com/Nothing-Developer-Programme/GlyphMatrix-Developer-Kit/raw/main/glyph-matrix-sdk-2.0.aar
-
-          test -s app/libs/glyph-matrix-sdk-2.0.aar
-
-      - name: Set up Java
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android build tools
-        run: |
-          sdkmanager "platforms;android-34" "build-tools;34.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
 
-      - name: Build DotBeat release
+      - name: Download Glyph Matrix SDK
+        run: |
+          mkdir -p app/libs
+          curl -fL \
+            -o app/libs/glyph-matrix-sdk-2.0.aar \
+            https://github.com/Nothing-Developer-Programme/GlyphMatrix-Developer-Kit/raw/main/glyph-matrix-sdk-2.0.aar
+          test -s app/libs/glyph-matrix-sdk-2.0.aar
+
+      - name: Build DotBeat 13.0
         run: |
           VC=$((10000 + GITHUB_RUN_NUMBER)) \
             gradle assembleRelease \
             -x lintVitalRelease \
             --no-daemon
 
-      - name: Sign APK with existing keystore
-        shell: bash
+          test -s app/build/outputs/apk/release/app-release-unsigned.apk
+
+      - name: Decode existing signing key
         run: |
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > signing-key.p12
+          test -s signing-key.p12
 
+      - name: Verify signing key
+        run: |
           keytool -list \
             -keystore signing-key.p12 \
             -storetype PKCS12 \
+            -alias dotbeat \
             -storepass "$KEYSTORE_PASSWORD"
 
-          test -s app/build/outputs/apk/release/app-release-unsigned.apk
-
-          BT="$ANDROID_HOME/build-tools/34.0.0"
+      - name: Sign APK
+        run: |
+          BT=$(find "$ANDROID_HOME/build-tools" \
+            -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
 
           "$BT/zipalign" -f -p 4 \
             app/build/outputs/apk/release/app-release-unsigned.apk \
@@ -168,9 +100,15 @@ jobs:
 
           "$BT/apksigner" verify --verbose --print-certs DotBeat.apk
 
-          "$BT/aapt" dump badging DotBeat.apk | grep -m1 "versionName='13.0'"
+      - name: Verify final APK
+        run: |
+          BT=$(find "$ANDROID_HOME/build-tools" \
+            -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
 
-      - name: Upload APK
+          "$BT/aapt" dump badging DotBeat.apk | grep -E \
+            "package: name='com.saifudheen.dotbeat'|versionName='13.0'"
+
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: DotBeat-13.0-APK
@@ -179,8 +117,9 @@ jobs:
 
       - name: Publish GitHub Release
         run: |
-          TAG="dotbeat-v13-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
+          TAG="dotbeat-v13-${GITHUB_RUN_NUMBER}"
 
           gh release create "$TAG" DotBeat.apk \
-            --title "DotBeat 13.0 (Build $GITHUB_RUN_NUMBER)" \
-            --notes "DotBeat version 13.0. Signed Android release."
+            --title "DotBeat 13.0 Build ${GITHUB_RUN_NUMBER}" \
+            --notes "DotBeat 13.0 Android release."
+          
