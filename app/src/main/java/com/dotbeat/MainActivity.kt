@@ -47,6 +47,7 @@ class MainActivity : Activity() {
     if (log.exists()) android.app.AlertDialog.Builder(this).setTitle("Last error").setMessage(log.readText().take(1500))
       .setPositiveButton("Clear") { _, _ -> log.delete() }.show()
     open("")
+    if (intent.getBooleanExtra("ask", false)) { open("AI"); voice(20) }
   }
 
   override fun onKeyDown(k: Int, e: android.view.KeyEvent): Boolean {
@@ -80,7 +81,7 @@ class MainActivity : Activity() {
 
   private val about = mapOf("Lyrics" to "Words on the Glyph", "Visualizer" to "Dancing bars", "Clock" to "12-hour faces",
     "Camera" to "Mirror and photos", "Notifications" to "Calls and messages", "Essential Key" to "Press actions",
-    "My content" to "Text, media, drawing", "Toys" to "Games and tools", "Permissions" to "Set up once", "Weather" to "Live conditions", "About" to "Me and licenses", "Glyph Toys" to "Choose on the Glyph Button")
+    "My content" to "Text, media, drawing", "Toys" to "Games and tools", "Permissions" to "Set up once", "Weather" to "Live conditions", "About" to "Me and licenses", "AI" to "Ask, notes, make toys", "Glyph Toys" to "Choose on the Glyph Button")
 
   private fun brightness() {
     val line = LinearLayout(this).apply { setPadding(0, 32, 0, 32) }
@@ -93,6 +94,58 @@ class MainActivity : Activity() {
       }, LinearLayout.LayoutParams(0, if (v == 0) 90 else 30, 1f).apply { setMargins(12, if (v == 0) 0 else 30, 12, 0) })
     }
     box.addView(line)
+  }
+
+  private fun openWeather(choose: Boolean) {
+    if (!choose) {
+      for (name in listOf(p.getString("wapp", "")!!, "com.nothing.weather")) {
+        val i = packageManager.getLaunchIntentForPackage(name)
+        if (i != null) { startActivity(i); return }
+      }
+    }
+    val all = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+    val named = all.filter { "weather" in (it.loadLabel(packageManager).toString() + it.activityInfo.packageName).lowercase() }
+    val list = if (choose || named.isEmpty()) all.sortedBy { it.loadLabel(packageManager).toString().lowercase() } else named
+    android.app.AlertDialog.Builder(this).setTitle("Your weather app").setItems(list.map { it.loadLabel(packageManager).toString() }.toTypedArray()) { _, i ->
+      val name = list[i].activityInfo.packageName
+      p.edit().putString("wapp", name).apply()
+      packageManager.getLaunchIntentForPackage(name)?.let { startActivity(it) }
+    }.show()
+  }
+
+  private fun voice(code: Int) {
+    try { startActivityForResult(Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+      .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM), code) }
+    catch (e: Exception) { Toast.makeText(this, "Voice typing is not available", Toast.LENGTH_LONG).show() }
+  }
+
+  private fun answerBox(title: String, body: String) {
+    android.app.AlertDialog.Builder(this).setTitle(title).setMessage(body).setPositiveButton("OK", null).show()
+  }
+
+  private fun askGlyph(system: String, question: String) {
+    Toast.makeText(this, "Thinking...", Toast.LENGTH_SHORT).show()
+    AI.ask(p, system, question) { answer, error ->
+      if (isDestroyed) return@ask
+      if (answer == null) answerBox("AI", error)
+      else { p.edit().putString("custom", answer).putInt("mode", 12).putBoolean("off", false).apply(); answerBox("Also on your Glyph", answer) }
+    }
+  }
+
+  private fun makeToy(idea: String) {
+    Toast.makeText(this, "Building your toy...", Toast.LENGTH_LONG).show()
+    AI.ask(p, "Reply with only plain JavaScript, no markdown. Define function frame(t, info): t is time in ms. Return an array of 625 brightness values 0-255 for a 25x25 round display, row by row. No libraries, DOM or network.", idea) { answer, error ->
+      if (isDestroyed) return@ask
+      val code = answer?.lines()?.filterNot { it.startsWith("```") }?.joinToString("\n")
+      if (code == null || "function frame" !in code) answerBox("Toy not made", error.ifEmpty { "The AI did not return a toy. Try again." })
+      else {
+        val dir = java.io.File(filesDir, "addons").apply { mkdirs() }
+        val name = "ai_${System.currentTimeMillis()}.js"
+        java.io.File(dir, name).writeText(code)
+        p.edit().putInt("addon", dir.list()!!.sorted().indexOf(name)).putInt("mode", 16).putBoolean("off", false).apply()
+        answerBox("Toy ready", "It should now be on your Glyph.")
+      }
+    }
   }
 
   private fun locate() {
@@ -130,13 +183,13 @@ class MainActivity : Activity() {
     if (name.isEmpty() || name in listOf("Lyrics", "Clock", "Visualizer")) box.addView(Preview(this), LinearLayout.LayoutParams(-1, 620))
     when (name) {
       "" -> {
-        text("Made by Saifudheen  \u2022  14.0", 13f, Color.GRAY)
+        text("Made by Saifudheen  \u2022  16.0", 13f, Color.GRAY)
         brightness()
         toggle("Glyph output off", "off", false)
         val status = text("", 13f, Color.GRAY)
         status.postDelayed(object : Runnable { override fun run() { status.text = Shared.status; if (status.isAttachedToWindow) status.postDelayed(this, 1000) } }, 300)
         text("Display", 15f, Color.GRAY); row("Lyrics", "Visualizer"); row("Clock", "Camera")
-        text("Tools", 15f, Color.GRAY); row("Glyph Toys"); row("Notifications", "Essential Key"); row("My content", "Toys"); row("Weather", "About"); row("Permissions")
+        text("Tools", 15f, Color.GRAY); row("Glyph Toys"); row("Notifications", "Essential Key"); row("My content", "Toys"); row("AI"); row("Weather", "About"); row("Permissions")
       }
       "Lyrics" -> {
         toggle("Lyrics on", "lyricsOn", true); show(0)
@@ -162,13 +215,13 @@ class MainActivity : Activity() {
         button("Show last lyrics search result") { Toast.makeText(this, Lyrics.status, Toast.LENGTH_LONG).show() }
       }
       "Visualizer" -> { show(2); cycle("Style", "eq", listOf("Bars", "Mirror", "Burst", "Wave", "Peaks", "Pulse", "Galaxy", "Heartbeat", "Towers", "Centre towers", "Level fill")) }
-      "Clock" -> { show(3); cycle("Face", "face", listOf("Stacked", "Digital AM/PM", "Analog", "Seconds ring", "Hour dots", "Minute fill")); toggle("Clock when nothing is playing", "idle", false) }
+      "Clock" -> { show(3); cycle("Face", "face", listOf("Stacked", "Digital AM/PM", "Analog", "Seconds ring", "Hour dots", "Minute fill")); toggle("Clock when nothing is playing", "idle", false); toggle("Hourly chime (show time on the hour)", "chime", false) }
       "Camera" -> {
         button("Open camera") { startActivity(Intent(this, CameraActivity::class.java)) }
         slider("Stays on (seconds)", "camStay", 10, 120, 45); slider("Auto photo after (0 = off)", "camAuto", 0, 15, 0); slider("Zoom", "camZoom", 1, 10, 1)
       }
       "Notifications" -> {
-        toggle("Calls", "calls", true); toggle("Notifications", "notes", true); slider("Seconds shown", "alert", 3, 20, 8)
+        toggle("Show battery when charging starts", "plug", true); toggle("Calls", "calls", true); toggle("Notifications", "notes", true); slider("Seconds shown", "alert", 3, 20, 8)
         cycle("Text", "nstyle", listOf("App + sender", "App only", "Sender only", "Sender + message"))
         cycle("Border", "nframe", listOf("None", "Ring", "Blinking ring"))
       }
@@ -212,10 +265,8 @@ class MainActivity : Activity() {
           val app = packageManager.getLaunchIntentForPackage("com.accuweather.android")
           startActivity(app ?: Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.accuweather.com")))
         }
-        button("Open my weather app") {
-          try { startActivity(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, "android.intent.category.APP_WEATHER")) }
-          catch (x: Exception) { Toast.makeText(this, "No weather app found", Toast.LENGTH_SHORT).show() }
-        }
+        button("Open my weather app") { openWeather(false) }
+        button("Choose weather app") { openWeather(true) }
         text("Weather data by Open-Meteo.com", 12f, Color.GRAY)
       }
       "About" -> {
@@ -227,12 +278,37 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(400, 400).apply { gravity = android.view.Gravity.CENTER_HORIZONTAL })
         text("Developed by Saifudheen\nwith \u2764 from India", 20f).gravity = android.view.Gravity.CENTER
         button("Source code on GitHub") { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/saifusys/DotBeat"))) }
+        button("Check for updates") { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/saifusys/DotBeat/releases"))) }
+        About.sections.forEach { (title, body) -> text(title, 20f).typeface = Typeface.SERIF; text(body, 14f, Color.GRAY) }
         button("Licenses and credits") { open("Licenses") }
         text("Privacy: song title and artist are sent to the lyrics providers you turn on. Your place is sent to Open-Meteo. Notifications stay on your phone. No ads or tracking.", 13f, Color.GRAY)
         text("Unofficial app. Not affiliated with Nothing or any music service.", 13f, Color.GRAY)
       }
       "Licenses" -> listOf("DotBeat" to "GNU AGPL-3.0, \u00A9 2026 Saifudheen", "GlyphWorks by linuxct" to "GNU AGPL-3.0 (visualizer adapted)",
         "Glyph Matrix SDK" to "Nothing's developer terms", "Open-Meteo" to "Weather data, CC BY 4.0", "LRCLIB" to "Community lyrics").forEach { (n, l) -> text("$n\n$l", 17f) }
+      "AI" -> {
+        val question = EditText(this).apply { hint = "Ask something, or describe a toy"; setTextColor(fg); setHintTextColor(Color.GRAY) }
+        box.addView(question)
+        fun typed() = question.text.toString().trim()
+        button("Ask") { if (typed().isNotEmpty()) askGlyph("Answer in under 15 words, plain English.", typed()) }
+        button("Ask by voice") { voice(20) }
+        button("Weather advice") {
+          val d = Weather.data(p)
+          if (d == null) Toast.makeText(this, "Set a place in Weather first", Toast.LENGTH_LONG).show()
+          else askGlyph("Give one short tip, under 15 words, on what to wear or carry.", d.getJSONObject("current").toString())
+        }
+        button("Make a Glyph toy from my words") { if (typed().isNotEmpty()) makeToy(typed()) }
+        text("Notes", 20f)
+        text(p.getString("notes", "")!!.ifEmpty { "No notes yet" }, 14f, Color.GRAY)
+        button("Speak a new note") { voice(21) }
+        button("Summarize my notes") { askGlyph("Summarize these notes as a short to-do list.", p.getString("notes", "")!!) }
+        button("Delete all notes") { p.edit().remove("notes").apply(); open("AI") }
+        text("Your API", 20f)
+        field("Address, ending in /v1", "aiurl", "Save address")
+        field("Model name", "aimodel", "Save model")
+        field("API key (blank if none)", "aikey", "Save key")
+        text("Questions, notes you summarize and weather data go to the address you enter.", 12f, Color.GRAY)
+      }
       "Permissions" -> {
         button("Notification access") { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
         button("Audio and camera") { requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO, android.Manifest.permission.CAMERA), 1) }
@@ -243,6 +319,12 @@ class MainActivity : Activity() {
   }
 
   override fun onActivityResult(request: Int, result: Int, data: Intent?) {
+    if (request == 20 || request == 21) {
+      val said = data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() ?: return
+      if (request == 20) askGlyph("Answer in under 15 words, plain English.", said)
+      else { p.edit().putString("notes", "\u2022 $said\n" + p.getString("notes", "")).apply(); open("AI") }
+      return
+    }
     val uri = data?.data ?: return
     if (request == 10) {
       contentResolver.openInputStream(uri)?.use { i -> java.io.File(filesDir, "me").outputStream().use { i.copyTo(it) } }

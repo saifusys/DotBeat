@@ -118,6 +118,8 @@ class GlyphService : NotificationListenerService() {
     else if (mode == 20) pong()
     else if (mode == 16) addon(now, title ?: "")
     else if (mode == 13) focus(now)
+    else if (charging(now)) fill(getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) / 100f, true)
+    else if (p.getBoolean("chime", false) && java.util.Calendar.getInstance().let { it.get(12) == 0 && it.get(13) < 8 }) clock()
     else if (mode == 3) clock()
     else if (mode == 4) myToy(now)
     else if (mode == 5) ambient(now)
@@ -382,6 +384,15 @@ class GlyphService : NotificationListenerService() {
     val kind = Weather.look(d)
     val t = (now % 1000000) / 1000.0
     for (y in 0..24) for (x in 0..24) if (weatherDot(kind, x, y, t)) dot(x, y, 255)
+  }
+
+  private var wasCharging = true
+  private var chargeUntil = 0L
+  private fun charging(now: Long): Boolean {
+    val c = getSystemService(BatteryManager::class.java).isCharging
+    if (c && !wasCharging && p.getBoolean("plug", true)) chargeUntil = now + 5000
+    wasCharging = c
+    return now < chargeUntil
   }
 
   private var widgetAt = 0L

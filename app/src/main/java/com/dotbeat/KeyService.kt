@@ -13,7 +13,7 @@ import android.widget.Toast
 class KeyService : AccessibilityService() {
   companion object {
     val actions = listOf("Nothing", "Glyph camera", "Take photo", "Clock", "Lyrics", "Visualizer",
-      "Glyph on/off", "Focus timer", "Flashlight", "Screenshot", "Play / pause", "Next song", "Open app")
+      "Glyph on/off", "Focus timer", "Flashlight", "Screenshot", "Play / pause", "Next song", "Open app", "Ask AI")
   }
   private val h = Handler(Looper.getMainLooper())
   private var taps = 0
@@ -61,6 +61,7 @@ class KeyService : AccessibilityService() {
           val id = c.cameraIdList.first { c.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }
           torch = !torch; c.setTorchMode(id, torch)
         }
+        "Ask AI" -> startActivity(Intent(this, MainActivity::class.java).putExtra("ask", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         "Screenshot" -> performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT)
         "Play / pause" -> media(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
         "Next song" -> media(KeyEvent.KEYCODE_MEDIA_NEXT)
