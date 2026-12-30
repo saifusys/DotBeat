@@ -1,9 +1,31 @@
-plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android' }
-android {
-  namespace 'com.dotbeat'
-  compileSdk 34
-  defaultConfig { applicationId 'com.saifudheen.dotbeat'; minSdk 34; targetSdk 34; versionCode((System.getenv('VC') ?: '10000').toInteger()) ?: '100').toInteger()); versionName '13.0' }
-  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
-  kotlinOptions { jvmTarget = '17' }
+
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
 }
-dependencies { implementation files('libs/glyph-matrix-sdk-2.0.aar') }
+
+android {
+    namespace 'com.dotbeat'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.saifudheen.dotbeat'
+        minSdk 34
+        targetSdk 34
+        versionCode (System.getenv('VC') ?: '10000').toInteger()
+        versionName '13.0'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+}
+
+dependencies {
+    implementation files('libs/glyph-matrix-sdk-2.0.aar')
+}
