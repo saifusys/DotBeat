@@ -17,27 +17,52 @@ jobs:
       GH_TOKEN: ${{ github.token }}
 
     steps:
-      - name: Checkout repository
+      - name: Checkout DotBeat project
         uses: actions/checkout@v4
 
-      - name: Check project and signing secrets
+      - name: Check project and secrets
+        shell: bash
         run: |
-          test -f app/build.gradle
-          test -n "$KEYSTORE_BASE64" || {
-            echo "::error::KEYSTORE_BASE64 secret is missing"
-            exit 1
-          }
-          test -n "$KEYSTORE_PASSWORD" || {
-            echo "::error::KEYSTORE_PASSWORD secret is missing"
+          test -f app/build.gradle || {
+            echo "::error::app/build.gradle is missing"
             exit 1
           }
 
-      - name: Verify DotBeat version
-        run: |
-          grep -q "versionName '13.0'" app/build.gradle || {
-            echo "::error::Version is not 13.0"
+          test -f settings.gradle || {
+            echo "::error::settings.gradle is missing"
             exit 1
           }
+
+          test -n "$KEYSTORE_BASE64" || {
+            echo "::error::KEYSTORE_BASE64 is missing"
+            exit 1
+          }
+
+          test -n "$KEYSTORE_PASSWORD" || {
+            echo "::error::KEYSTORE_PASSWORD is missing"
+            exit 1
+          }
+
+      - name: Verify DotBeat configuration
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          p = Path("app/build.gradle")
+          s = p.read_text()
+
+          checks = {
+              "versionName 13.0": r"""versionName\s*=?\s*['"]13\.0['"]""",
+              "application ID": r"""applicationId\s+['"]com\.saifudheen\.dotbeat['"]""",
+          }
+
+          for name, pattern in checks.items():
+              if not re.search(pattern, s):
+                  raise SystemExit("ERROR: " + name + " not found")
+              print("Verified:", name)
+          PY
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -45,53 +70,82 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Gradle
+      - name: Install Android SDK 34
+        shell: bash
+        run: |
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" \
+            -type f -name sdkmanager | sort -V | tail -1)
+
+          test -n "$SDKMANAGER" || {
+            echo "::error::Android SDK manager not found"
+            exit 1
+          }
+
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+
+          "$SDKMANAGER" --install \
+            "platforms;android-34" \
+            "build-tools;34.0.0" \
+            "platform-tools"
+
+      - name: Download Glyph Matrix SDK
+        shell: bash
+        run: |
+          mkdir -p app/libs
+
+          curl -fL \
+            -o app/libs/glyph-matrix-sdk-2.0.aar \
+            https://github.com/Nothing-Developer-Programme/GlyphMatrix-Developer-Kit/raw/main/glyph-matrix-sdk-2.0.aar
+
+          test -s app/libs/glyph-matrix-sdk-2.0.aar
+
+      - name: Set up Gradle 8.7
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
 
-      - name: Download Glyph Matrix SDK
-        run: |
-          mkdir -p app/libs
-          curl -fL \
-            -o app/libs/glyph-matrix-sdk-2.0.aar \
-            https://github.com/Nothing-Developer-Programme/GlyphMatrix-Developer-Kit/raw/main/glyph-matrix-sdk-2.0.aar
-          test -s app/libs/glyph-matrix-sdk-2.0.aar
-
       - name: Build DotBeat 13.0
+        shell: bash
         run: |
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+
           VC=$((10000 + GITHUB_RUN_NUMBER)) \
             gradle assembleRelease \
             -x lintVitalRelease \
-            --no-daemon
+            --no-daemon \
+            --stacktrace
 
           test -s app/build/outputs/apk/release/app-release-unsigned.apk
 
-      - name: Decode existing signing key
+      - name: Restore original JKS signing key
+        shell: bash
         run: |
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > signing-key.p12
-          test -s signing-key.p12
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > signing-key.jks
 
-      - name: Verify signing key
-        run: |
+          test -s signing-key.jks
+
           keytool -list \
-            -keystore signing-key.p12 \
-            -storetype PKCS12 \
+            -keystore signing-key.jks \
+            -storetype JKS \
             -alias dotbeat \
             -storepass "$KEYSTORE_PASSWORD"
 
-      - name: Sign APK
+      - name: Sign DotBeat APK
+        shell: bash
         run: |
-          BT=$(find "$ANDROID_HOME/build-tools" \
-            -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          BT="$ANDROID_HOME/build-tools/34.0.0"
 
           "$BT/zipalign" -f -p 4 \
             app/build/outputs/apk/release/app-release-unsigned.apk \
             aligned.apk
 
           "$BT/apksigner" sign \
-            --ks signing-key.p12 \
-            --ks-type PKCS12 \
+            --ks signing-key.jks \
+            --ks-type JKS \
             --ks-key-alias dotbeat \
             --ks-pass env:KEYSTORE_PASSWORD \
             --key-pass env:KEYSTORE_PASSWORD \
@@ -101,12 +155,16 @@ jobs:
           "$BT/apksigner" verify --verbose --print-certs DotBeat.apk
 
       - name: Verify final APK
+        shell: bash
         run: |
-          BT=$(find "$ANDROID_HOME/build-tools" \
-            -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          BT="$ANDROID_HOME/build-tools/34.0.0"
 
-          "$BT/aapt" dump badging DotBeat.apk | grep -E \
-            "package: name='com.saifudheen.dotbeat'|versionName='13.0'"
+          "$BT/aapt" dump badging DotBeat.apk > apk-info.txt
+
+          grep "package: name='com.saifudheen.dotbeat'" apk-info.txt
+          grep "versionName='13.0'" apk-info.txt
+
+          echo "DotBeat 13.0 APK verification successful!"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -116,10 +174,10 @@ jobs:
           retention-days: 30
 
       - name: Publish GitHub Release
+        shell: bash
         run: |
-          TAG="dotbeat-v13-${GITHUB_RUN_NUMBER}"
+          TAG="dotbeat-v13-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
 
           gh release create "$TAG" DotBeat.apk \
             --title "DotBeat 13.0 Build ${GITHUB_RUN_NUMBER}" \
-            --notes "DotBeat 13.0 Android release."
-          
+            --notes "DotBeat 13.0 release. Unofficial app, not affiliated with Nothing."
