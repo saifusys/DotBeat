@@ -1,3 +1,10 @@
 *.aar
 *.jks
 build/
+.gradle/
+**/build/
+*.aar
+*.jks
+*.p12
+key*.p12
+DotBeat.apk
