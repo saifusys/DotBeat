@@ -15,9 +15,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
-    env:
-      ANDROID_SDK_ROOT: ${{ env.ANDROID_HOME }}
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -152,4 +149,3 @@ jobs:
           name: DotBeat ${{ github.ref_name }}
           files: DotBeat.apk
           generate_release_notes: true
-          
