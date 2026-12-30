@@ -25,24 +25,44 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK tools
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK packages individually
+      # Use the Android SDK already installed on the GitHub-hosted runner.
+      - name: Locate preinstalled Android SDK
         shell: bash
         run: |
           set -euo pipefail
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager --install "platform-tools"
-          sdkmanager --install "platforms;android-34"
-          sdkmanager --install "build-tools;34.0.0"
+          SDK_ROOT="/usr/local/lib/android/sdk"
+          if [ ! -d "$SDK_ROOT/cmdline-tools" ]; then
+            echo "::error::Android SDK command-line tools were not found on this runner."
+            exit 1
+          fi
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "::error::sdkmanager was not found."
+            exit 1
+          fi
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
+          echo "Using Android SDK at $SDK_ROOT"
+          "$SDKMANAGER" --version
+
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" --install "platform-tools"
+          "$SDKMANAGER" --install "platforms;android-34"
+          "$SDKMANAGER" --install "build-tools;34.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.7"
 
-      - name: Validate DotBeat project
+      - name: Validate DotBeat project and SDK dependency
         shell: bash
         run: |
           set -euo pipefail
@@ -59,13 +79,12 @@ jobs:
               "https://raw.githubusercontent.com/Nothing-Developer-Programme/GlyphMatrix-Developer-Kit/main/glyph-matrix-sdk-2.0.aar" \
               -o app/libs/glyph-matrix-sdk-2.0.aar
           fi
-
           test -s app/libs/glyph-matrix-sdk-2.0.aar
 
-          grep -Eq "versionName[[:space:]]*=?[[:space:]]*['\"]13\\.0['\"]" app/build.gradle || {
+          if ! grep -Eq "versionName[[:space:]]*=?[[:space:]]*['\"]13\\.0['\"]" app/build.gradle; then
             echo "::error::app/build.gradle must declare versionName 13.0"
             exit 1
-          }
+          fi
 
       - name: Validate signing secrets
         env:
@@ -119,7 +138,6 @@ jobs:
           UNSIGNED="app/build/outputs/apk/release/app-release-unsigned.apk"
 
           "$BUILD_TOOLS/zipalign" -f -p 4 "$UNSIGNED" app-aligned.apk
-
           "$BUILD_TOOLS/apksigner" sign \
             --ks "$RUNNER_TEMP/dotbeat-release.jks" \
             --ks-key-alias "$KEY_ALIAS" \
@@ -129,7 +147,6 @@ jobs:
             app-aligned.apk
 
           "$BUILD_TOOLS/apksigner" verify --verbose --print-certs DotBeat.apk
-
           BADGING="$("$BUILD_TOOLS/aapt" dump badging DotBeat.apk)"
           echo "$BADGING" | grep -F "package: name='com.saifudheen.dotbeat'"
           echo "$BADGING" | grep -F "versionName='13.0'"
