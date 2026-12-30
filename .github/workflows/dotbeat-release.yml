@@ -1,0 +1,49 @@
+name: DotBeat release
+on: [workflow_dispatch]
+permissions: { contents: write }
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      KEY: ${{ secrets.KEYSTORE_BASE64 }}
+      PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check signing setup
+        run: |
+          test -n "$PASS" || { echo "::error::Add the KEYSTORE_PASSWORD secret (6+ characters)"; exit 1; }
+          if [ -z "$KEY" ] && [ -n "$(gh release list)" ]; then echo "::error::Add the KEYSTORE_BASE64 secret"; exit 1; fi
+      - name: Unpack update and save source
+        run: |
+          if [ -f dotbeat-update.zip ]; then
+            rm -rf app && unzip -o dotbeat-update.zip && rm dotbeat-update.zip
+            printf '*.aar\n*.jks\nbuild/\n' > .gitignore
+            git config user.name github-actions
+            git config user.email github-actions@users.noreply.github.com
+            git add -A && git commit -m "Update source" && git push
+          fi
+      - run: |
+          mkdir -p app/libs
+          curl -fL -o app/libs/glyph-matrix-sdk-2.0.aar https://github.com/Nothing-Developer-Programme/GlyphMatrix-Developer-Kit/raw/main/glyph-matrix-sdk-2.0.aar
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.7' }
+      - run: VC=$((100 + GITHUB_RUN_NUMBER)) gradle assembleRelease -x lintVitalRelease --no-daemon
+      - name: Sign
+        run: |
+          if [ -n "$KEY" ]; then echo "$KEY" | base64 -d > key.jks
+          else
+            keytool -genkeypair -keystore key.jks -alias dotbeat -keyalg RSA -keysize 2048 -validity 10000 -storepass "$PASS" -dname "CN=Saifudheen"
+            base64 -w0 key.jks > KEYSTORE_BASE64.txt
+          fi
+          TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          $TOOLS/apksigner sign --ks key.jks --ks-pass env:PASS --out DotBeat.apk app/build/outputs/apk/release/app-release-unsigned.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: DotBeat-apk, path: DotBeat.apk }
+      - if: env.KEY == ''
+        uses: actions/upload-artifact@v4
+        with: { name: SAVE-THIS-KEY, path: KEYSTORE_BASE64.txt, retention-days: 1 }
+      - run: gh release create "v12.$GITHUB_RUN_NUMBER" DotBeat.apk --title "DotBeat 12.$GITHUB_RUN_NUMBER" --notes "Made by Saifudheen. Unofficial, not affiliated with Nothing."
+        
