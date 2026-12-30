@@ -1,75 +1,23 @@
+
 name: DotBeat V13 Build and Release
 
 on:
   workflow_dispatch:
+  push:
+    tags:
+      - "v*"
 
 permissions:
   contents: write
 
 jobs:
   build:
+    name: Build and Sign DotBeat
     runs-on: ubuntu-latest
-    timeout-minutes: 40
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Extract DotBeat V13 source ZIP into a temporary build folder
-        shell: bash
-        run: |
-          set -euo pipefail
-          ZIP_FILE="DotBeat-V13-Update.zip"
-          test -f "$ZIP_FILE" || {
-            echo "::error::Cannot find $ZIP_FILE in the repository root. Upload the ZIP first."
-            exit 1
-          }
-
-          mkdir -p "$GITHUB_WORKSPACE/project"
-          unzip -oq "$ZIP_FILE" -d "$GITHUB_WORKSPACE/project"
-
-          test -f "$GITHUB_WORKSPACE/project/settings.gradle" || {
-            echo "::error::settings.gradle is missing from the extracted ZIP."
-            exit 1
-          }
-          test -f "$GITHUB_WORKSPACE/project/app/build.gradle" || {
-            echo "::error::app/build.gradle is missing from the extracted ZIP."
-            exit 1
-          }
-
-          echo "PROJECT_DIR=$GITHUB_WORKSPACE/project" >> "$GITHUB_ENV"
-
-      - name: Download official Nothing Glyph Matrix SDK
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$PROJECT_DIR/app/libs"
-          curl -fL --retry 3 --retry-delay 2 \
-            "https://raw.githubusercontent.com/Nothing-Developer-Programme/GlyphMatrix-Developer-Kit/main/glyph-matrix-sdk-2.0.aar" \
-            -o "$PROJECT_DIR/app/libs/glyph-matrix-sdk-2.0.aar"
-          unzip -t "$PROJECT_DIR/app/libs/glyph-matrix-sdk-2.0.aar" >/dev/null
-
-      - name: Check project version and signing secrets
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          test -n "$KEYSTORE_BASE64" || { echo "::error::Missing KEYSTORE_BASE64 secret."; exit 1; }
-          test -n "$KEYSTORE_PASSWORD" || { echo "::error::Missing KEYSTORE_PASSWORD secret."; exit 1; }
-          test -n "$KEY_ALIAS" || { echo "::error::Missing KEY_ALIAS secret."; exit 1; }
-          test -n "$KEY_PASSWORD" || { echo "::error::Missing KEY_PASSWORD secret."; exit 1; }
-
-          grep -Eq "versionName[[:space:]]+['\"]13\\.0['\"]" "$PROJECT_DIR/app/build.gradle" || {
-            echo "::error::The extracted app/build.gradle does not declare versionName 13.0."
-            exit 1
-          }
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -77,85 +25,106 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Gradle 8.7
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: |
+            platform-tools
+            platforms;android-34
+            build-tools;34.0.0
+
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.7"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android 34 SDK and build tools
-        shell: bash
+      - name: Check project files
         run: |
-          set -euo pipefail
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          test -f settings.gradle
+          test -f build.gradle
+          test -f app/build.gradle
+          test -f app/src/main/AndroidManifest.xml
+          test -f app/libs/glyph-matrix-sdk-2.0.aar
 
-      - name: Decode and validate existing signing keystore
+      - name: Check signing secrets
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-        shell: bash
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/dotbeat-signing"
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/dotbeat-signing/release.jks"
-          test -s "$RUNNER_TEMP/dotbeat-signing/release.jks"
+          test -n "$KEYSTORE_BASE64"
+          test -n "$KEYSTORE_PASSWORD"
+          test -n "$KEY_ALIAS"
+          test -n "$KEY_PASSWORD"
 
-          keytool -list \
-            -keystore "$RUNNER_TEMP/dotbeat-signing/release.jks" \
-            -storepass "$KEYSTORE_PASSWORD" \
-            -alias "$KEY_ALIAS" >/dev/null
-
-      - name: Build DotBeat 13.0 release APK
+      - name: Decode and verify signing key
         env:
-          KEYSTORE_FILE: ${{ runner.temp }}/dotbeat-signing/release.jks
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > release.keystore
+          keytool -list \
+            -keystore release.keystore \
+            -storepass "$KEYSTORE_PASSWORD" \
+            -alias "$KEY_ALIAS"
+
+      - name: Build Android APK
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/release.keystore
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-          VC: "13000"
-        shell: bash
+        run: |
+          gradle --no-daemon clean :app:assembleRelease
+
+      - name: Sign and verify APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          gradle --no-daemon --stacktrace -p "$PROJECT_DIR" assembleRelease
 
-      - name: Verify APK package, version, and signature
-        shell: bash
-        run: |
-          set -euo pipefail
-          APK="$PROJECT_DIR/app/build/outputs/apk/release/app-release.apk"
-          test -s "$APK" || {
-            echo "::error::Release APK was not created at the expected path."
-            exit 1
-          }
+          APK=$(find app/build/outputs/apk/release \
+            -type f -name "*.apk" | head -n 1)
 
-          BADGING="$("$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$APK")"
-          echo "$BADGING" | grep -F "package: name='com.saifudheen.dotbeat'" || {
-            echo "::error::APK package name is not com.saifudheen.dotbeat."
-            exit 1
-          }
-          echo "$BADGING" | grep -F "versionName='13.0'" || {
-            echo "::error::APK versionName is not 13.0."
-            exit 1
-          }
+          test -n "$APK"
 
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose "$APK"
-          ls -lh "$APK"
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
+
+          "$BUILD_TOOLS/zipalign" -f -p 4 \
+            "$APK" app-aligned.apk
+
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks release.keystore \
+            --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:KEYSTORE_PASSWORD \
+            --key-pass env:KEY_PASSWORD \
+            --out DotBeat.apk \
+            app-aligned.apk
+
+          "$BUILD_TOOLS/apksigner" verify --verbose DotBeat.apk
+
+          "$BUILD_TOOLS/aapt" dump badging DotBeat.apk \
+            | grep -F "versionName='13.0'"
+
+          "$BUILD_TOOLS/aapt" dump badging DotBeat.apk \
+            | grep -F "com.saifudheen.dotbeat"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DotBeat-13.0-release
-          path: project/app/build/outputs/apk/release/app-release.apk
+          name: DotBeat-13.0-APK
+          path: DotBeat.apk
           if-no-files-found: error
-          retention-days: 30
 
       - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v13.0
-          name: DotBeat 13.0
+          name: DotBeat ${{ github.ref_name }}
+          files: DotBeat.apk
           generate_release_notes: true
-          files: project/app/build/outputs/apk/release/app-release.apk
