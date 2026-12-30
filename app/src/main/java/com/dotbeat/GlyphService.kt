@@ -90,6 +90,9 @@ class GlyphService : NotificationListenerService() {
     var on = true
     val m = playing()
     val d = m?.metadata
+    Shared.title = d?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: ""
+    Shared.artist = d?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: ""
+    if (now - widgetAt > 1000) { widgetAt = now; try { Widgets.refresh(this) } catch (e: Exception) {} }
     val title = d?.getString(MediaMetadata.METADATA_KEY_TITLE)
     if (now < Shared.msgUntil) text(Shared.msg, null)
     else if (Shared.count > 0) text(Shared.count.toString(), null)
@@ -118,7 +121,7 @@ class GlyphService : NotificationListenerService() {
     else if (mode == 3) clock()
     else if (mode == 4) myToy(now)
     else if (mode == 5) ambient(now)
-    else if (mode == 6) text(Weather.get(p.getString("city", "")!!), null)
+    else if (mode == 6) weather(now)
     else if (mode == 7) getSystemService(BatteryManager::class.java).let {
       fill(it.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) / 100f, !it.isCharging || now / 500 % 2 == 0L)
     }
@@ -130,8 +133,9 @@ class GlyphService : NotificationListenerService() {
       val artist = d.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: ""
       var line = ""; var frac = 0f
       if (mode == 0 && p.getBoolean("lyricsOn", true)) {
-        val ly = Lyrics.get(title, artist, d.getLong(MediaMetadata.METADATA_KEY_DURATION), p.getString("api", "")!!)
+        val ly = Lyrics.get(title, artist, d.getLong(MediaMetadata.METADATA_KEY_DURATION), p)
         val st = m.playbackState!!
+        Shared.line = ""
         val pos = st.position + ((now - st.lastPositionUpdateTime) * st.playbackSpeed).toLong() + p.getInt("offset", 10) * 100L - 1000
         val i = ly.indexOfLast { it.first <= pos }
         if (i >= 0) {
@@ -141,10 +145,17 @@ class GlyphService : NotificationListenerService() {
         }
       }
       val words = line.split(" ").filter { it.isNotEmpty() }
-      if (line.isNotEmpty() && p.getInt("lyric", 0) == 1) text(words[(frac * words.size).toInt().coerceAtMost(words.lastIndex)], null)
+      val limit = p.getInt("limit", 0)
+      if (limit > 0 && line.length > limit) line = line.take(limit).substringBeforeLast(' ')
+      Shared.line = line
+      if (line.isNotEmpty()) line = p.getString("lfmt", "")!!.ifEmpty { "{lrc}" }.replace("{lrc}", line)
+      val words2 = line.split(" ")
+      val gap = mode == 0 && line.isEmpty() && Lyrics.has
+      if (gap) { val f = p.getString("inst", "")!!.ifEmpty { "..." }.split("|"); text(f[((now / 700) % f.size).toInt()].replace("{t}", title).replace("{a}", artist), null) }
+      else if (line.isNotEmpty() && p.getInt("lyric", 0) == 1) text(words[(frac * words.size).toInt().coerceAtMost(words.lastIndex)], null)
       else if (line.isNotEmpty() && p.getInt("lyric", 0) == 2) words.chunked(2).let { text(it[(frac * it.size).toInt().coerceAtMost(it.lastIndex)].joinToString(" "), null) }
       else if (p.getInt("lyric", 0) == 3) text(title, null)
-      else if (line.isNotEmpty()) text(line, frac) else text("$title - $artist", null)
+      else if (line.isNotEmpty()) text(line, frac) else text(p.getString("tfmt", "")!!.ifEmpty { "{t} - {a}" }.replace("{t}", title).replace("{a}", artist), null)
     } else if (Shared.toy || p.getBoolean("idle", false)) clock() else on = false
     if (!(mode == 2 && m != null)) stopVis()
     if (title != null && title != song) { song = title; songAt = now }
@@ -364,6 +375,16 @@ class GlyphService : NotificationListenerService() {
     text("${(left + 59999) / 60000}", null)
   }
 
+  // 4 seconds of animation, then 3 seconds of temperature
+  private fun weather(now: Long) {
+    val d = Weather.data(p) ?: return text("SET PLACE", null)
+    if (now % 7000 > 4000) return text(Weather.short(p), null)
+    val kind = Weather.look(d)
+    val t = (now % 1000000) / 1000.0
+    for (y in 0..24) for (x in 0..24) if (weatherDot(kind, x, y, t)) dot(x, y, 255)
+  }
+
+  private var widgetAt = 0L
   private var lux = -1f
   private var lightOn = false
   private fun autoLevel(): Int {

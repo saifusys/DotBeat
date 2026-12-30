@@ -7,6 +7,7 @@ import android.provider.Settings
 import android.view.MotionEvent
 import android.view.View
 import android.widget.*
+import android.graphics.BitmapFactory
 
 class Preview(c: Context) : View(c) {
   private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -14,6 +15,8 @@ class Preview(c: Context) : View(c) {
     val n = Shared.n
     val s = minOf(width, height) / n.toFloat()
     val left = (width - s * n) / 2
+    paint.color = Color.BLACK
+    cv.drawCircle(width / 2f, n * s / 2, n * s / 2, paint)
     val f = Shared.frame
     for (y in 0 until n) for (x in 0 until n) {
       if (f.size != n * n) break
@@ -28,6 +31,10 @@ class Preview(c: Context) : View(c) {
 }
 
 class MainActivity : Activity() {
+  private val dark get() = (resources.configuration.uiMode and 48) == 32
+  private val bg get() = if (dark) Color.BLACK else Color.rgb(242, 242, 242)
+  private val fg get() = if (dark) Color.WHITE else Color.BLACK
+  private val tile get() = if (dark) Color.rgb(28, 28, 28) else Color.WHITE
   private lateinit var box: LinearLayout
   private val p by lazy { Shared.prefs(this) }
   private var current = ""
@@ -53,7 +60,7 @@ class MainActivity : Activity() {
   @Deprecated("Deprecated in Java")
   override fun onBackPressed() { if (current.isEmpty()) finish() else open("") }
 
-  private fun text(t: String, size: Float, color: Int = Color.WHITE) = TextView(this).apply {
+  private fun text(t: String, size: Float, color: Int = fg) = TextView(this).apply {
     text = t; textSize = size; setTextColor(color); setPadding(12, 16, 12, 16); box.addView(this)
   }
 
@@ -63,8 +70,8 @@ class MainActivity : Activity() {
     val line = LinearLayout(this)
     for (name in names) line.addView(LinearLayout(this).apply {
       orientation = LinearLayout.VERTICAL; gravity = android.view.Gravity.BOTTOM; setPadding(56, 48, 48, 48)
-      background = card(Color.rgb(28, 28, 28)); minimumHeight = 330
-      addView(TextView(context).apply { text = name; textSize = 19f; setTextColor(Color.WHITE) })
+      background = card(tile); minimumHeight = 330
+      addView(TextView(context).apply { text = name; textSize = 19f; setTextColor(fg) })
       addView(TextView(context).apply { text = about[name]; textSize = 13f; setTextColor(Color.GRAY) })
       setOnClickListener { this@MainActivity.open(name) }
     }, LinearLayout.LayoutParams(0, -1, 1f).apply { setMargins(8, 8, 8, 8) })
@@ -73,19 +80,36 @@ class MainActivity : Activity() {
 
   private val about = mapOf("Lyrics" to "Words on the Glyph", "Visualizer" to "Dancing bars", "Clock" to "12-hour faces",
     "Camera" to "Mirror and photos", "Notifications" to "Calls and messages", "Essential Key" to "Press actions",
-    "My content" to "Text, media, drawing", "Toys" to "Games and tools", "Permissions" to "Set up once", "Glyph Toys" to "Choose on the Glyph Button")
+    "My content" to "Text, media, drawing", "Toys" to "Games and tools", "Permissions" to "Set up once", "Weather" to "Live conditions", "About" to "Me and licenses", "Glyph Toys" to "Choose on the Glyph Button")
 
   private fun brightness() {
     val line = LinearLayout(this).apply { setPadding(0, 32, 0, 32) }
     listOf(64, 128, 192, 255, 0).forEach { v ->
       val lit = if (v == 0) p.getBoolean("auto", false) else !p.getBoolean("auto", false) && p.getInt("bright", 255) >= v
       line.addView(TextView(this).apply {
-        text = if (v == 0) "A" else ""; gravity = android.view.Gravity.CENTER; setTextColor(if (lit) Color.BLACK else Color.WHITE)
-        background = card(if (lit) Color.rgb(225, 225, 225) else Color.rgb(50, 50, 50))
+        text = if (v == 0) "A" else ""; gravity = android.view.Gravity.CENTER; setTextColor(if (lit) bg else fg)
+        background = card(if (lit) fg else Color.GRAY)
         setOnClickListener { p.edit().putBoolean("auto", v == 0).apply(); if (v > 0) p.edit().putInt("bright", v).apply(); this@MainActivity.open("") }
       }, LinearLayout.LayoutParams(0, if (v == 0) 90 else 30, 1f).apply { setMargins(12, if (v == 0) 0 else 30, 12, 0) })
     }
     box.addView(line)
+  }
+
+  private fun locate() {
+    if (checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) != 0) {
+      requestPermissions(arrayOf(android.Manifest.permission.ACCESS_COARSE_LOCATION), 3); return
+    }
+    val m = getSystemService(android.location.LocationManager::class.java)
+    val provider = m.getProviders(true).firstOrNull { it == "network" } ?: m.getProviders(true).firstOrNull { it != "passive" }
+    if (provider == null) { Toast.makeText(this, "Turn on Location", Toast.LENGTH_LONG).show(); return }
+    m.getCurrentLocation(provider, null, mainExecutor) { l ->
+      if (l == null) Toast.makeText(this, "Location not found, try a town name", Toast.LENGTH_LONG).show()
+      else { p.edit().putString("gps", "${l.latitude},${l.longitude}").remove("weather").apply(); Weather.data(p); box.postDelayed({ open("Weather") }, 3000) }
+    }
+  }
+
+  override fun onRequestPermissionsResult(code: Int, names: Array<out String>, results: IntArray) {
+    if (code == 3 && results.firstOrNull() == 0) locate()
   }
 
   private fun show(mode: Int) = button("Show on Glyph now") { p.edit().putInt("mode", mode).putBoolean("off", false).apply() }
@@ -93,7 +117,7 @@ class MainActivity : Activity() {
   private fun pick(request: Int) = startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), request)
 
   private fun field(hint: String, key: String, label: String) {
-    val e = EditText(this).apply { this.hint = hint; setText(p.getString(key, "")); setTextColor(Color.WHITE); setHintTextColor(Color.GRAY) }
+    val e = EditText(this).apply { this.hint = hint; setText(p.getString(key, "")); setTextColor(fg); setHintTextColor(Color.GRAY) }
     box.addView(e)
     button(label) { p.edit().putString(key, e.text.toString().trim()).apply() }
   }
@@ -101,18 +125,18 @@ class MainActivity : Activity() {
   private fun open(name: String) {
     current = name
     box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 96, 32, 96) }
-    setContentView(ScrollView(this).apply { setBackgroundColor(Color.BLACK); addView(box) })
+    setContentView(ScrollView(this).apply { setBackgroundColor(bg); addView(box) })
     text(name.ifEmpty { "DotBeat" }, 44f).typeface = Typeface.SERIF
     if (name.isEmpty() || name in listOf("Lyrics", "Clock", "Visualizer")) box.addView(Preview(this), LinearLayout.LayoutParams(-1, 620))
     when (name) {
       "" -> {
-        text("Made by Saifudheen  \u2022  12.0", 13f, Color.GRAY)
+        text("Made by Saifudheen  \u2022  14.0", 13f, Color.GRAY)
         brightness()
         toggle("Glyph output off", "off", false)
         val status = text("", 13f, Color.GRAY)
         status.postDelayed(object : Runnable { override fun run() { status.text = Shared.status; if (status.isAttachedToWindow) status.postDelayed(this, 1000) } }, 300)
         text("Display", 15f, Color.GRAY); row("Lyrics", "Visualizer"); row("Clock", "Camera")
-        text("Tools", 15f, Color.GRAY); row("Glyph Toys"); row("Notifications", "Essential Key"); row("My content", "Toys"); row("Permissions")
+        text("Tools", 15f, Color.GRAY); row("Glyph Toys"); row("Notifications", "Essential Key"); row("My content", "Toys"); row("Weather", "About"); row("Permissions")
       }
       "Lyrics" -> {
         toggle("Lyrics on", "lyricsOn", true); show(0)
@@ -126,6 +150,15 @@ class MainActivity : Activity() {
         slider("Timing (10 = normal)", "offset", 0, 30, 10); slider("Scroll speed", "speed", 4, 35, 14)
         toggle("Song progress ring", "ring", false)
         field("Custom lyrics API (blank = lrclib.net)", "api", "Save API")
+        cycle("Provider order", "order", listOf("LRCLIB first", "NetEase first", "KuGou first"))
+        toggle("Use custom API", "p_custom", true); toggle("LRCLIB", "p_lrclib", true); toggle("NetEase (unofficial)", "p_netease", false); toggle("KuGou (unofficial)", "p_kugou", false)
+        field("Title format: {t} - {a}", "tfmt", "Save title format")
+        field("Lyric format: {lrc}", "lfmt", "Save lyric format")
+        field("Instrumental frames, split by |", "inst", "Save instrumental")
+        slider("Line length limit (0 = none)", "limit", 0, 120, 0)
+        toggle("Remove credit lines", "credits", true)
+        field("Title filter (regex)", "mre", "Save title filter")
+        field("Lyrics filter (regex)", "lre", "Save lyrics filter")
         button("Show last lyrics search result") { Toast.makeText(this, Lyrics.status, Toast.LENGTH_LONG).show() }
       }
       "Visualizer" -> { show(2); cycle("Style", "eq", listOf("Bars", "Mirror", "Burst", "Wave", "Peaks", "Pulse", "Galaxy", "Heartbeat", "Towers", "Centre towers", "Level fill")) }
@@ -150,7 +183,7 @@ class MainActivity : Activity() {
       "Draw" -> builder()
       "Toys" -> {
         Shared.modes.forEachIndexed { i, n -> if (i in listOf(5, 6, 7, 8, 9, 10, 13, 14, 17, 18, 19, 20)) button(n) { p.edit().putInt("mode", i).putBoolean("off", false).apply() } }
-        field("City for weather", "city", "Save city"); slider("Focus minutes", "focus", 1, 90, 25)
+        slider("Focus minutes", "focus", 1, 90, 25)
       }
       "Glyph Toys" -> {
         text("Add only the toys you want. The Glyph Button then moves between just those.", 15f)
@@ -159,6 +192,47 @@ class MainActivity : Activity() {
           catch (e: Exception) { Toast.makeText(this, "Open Settings, then Glyph Interface", Toast.LENGTH_LONG).show() }
         }
       }
+      "Weather" -> {
+        val d = Weather.data(p)
+        if (d != null) {
+          val c = d.getJSONObject("current"); val day = d.getJSONObject("daily")
+          val kind = Weather.kind(c.getInt("weather_code"))
+          box.addView(WeatherArt(this, Weather.look(d)), LinearLayout.LayoutParams(-1, 600))
+          text("${Math.round(c.getDouble("temperature_2m"))}\u00B0  $kind", 40f).typeface = Typeface.MONOSPACE
+          text("${d.optString("name")}\nFeels like ${c.getDouble("apparent_temperature")}\u00B0\nHumidity ${c.getInt("relative_humidity_2m")}%\nWind ${c.getDouble("wind_speed_10m")} km/h", 17f)
+          for (i in 0..4) text("${day.getJSONArray("time").getString(i).drop(5)}   ${Weather.kind(day.getJSONArray("weather_code").getInt(i))}   ${Math.round(day.getJSONArray("temperature_2m_max").getDouble(i))}\u00B0 / ${Math.round(day.getJSONArray("temperature_2m_min").getDouble(i))}\u00B0", 14f, Color.GRAY)
+        } else text(Weather.error.ifEmpty { "Choose a place, then tap Refresh" }, 15f, Color.GRAY)
+        button("Use my location") { locate() }
+        val e = EditText(this).apply { hint = "Or type a town"; setText(p.getString("city", "")); setTextColor(fg); setHintTextColor(Color.GRAY) }
+        box.addView(e)
+        button("Search town") { p.edit().putString("city", e.text.toString().trim()).putString("gps", "").remove("weather").apply(); Weather.data(p); box.postDelayed({ open("Weather") }, 3000) }
+        button("Refresh") { open("Weather") }
+        show(6)
+        button("Open AccuWeather") {
+          val app = packageManager.getLaunchIntentForPackage("com.accuweather.android")
+          startActivity(app ?: Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.accuweather.com")))
+        }
+        button("Open my weather app") {
+          try { startActivity(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, "android.intent.category.APP_WEATHER")) }
+          catch (x: Exception) { Toast.makeText(this, "No weather app found", Toast.LENGTH_SHORT).show() }
+        }
+        text("Weather data by Open-Meteo.com", 12f, Color.GRAY)
+      }
+      "About" -> {
+        val photo = java.io.File(filesDir, "me")
+        box.addView(ImageView(this).apply {
+          if (photo.exists()) setImageBitmap(BitmapFactory.decodeFile(photo.path)) else setImageResource(R.drawable.toy)
+          scaleType = ImageView.ScaleType.CENTER_CROP; background = card(Color.DKGRAY); clipToOutline = true
+          setOnClickListener { pick(10) }
+        }, LinearLayout.LayoutParams(400, 400).apply { gravity = android.view.Gravity.CENTER_HORIZONTAL })
+        text("Developed by Saifudheen\nwith \u2764 from India", 20f).gravity = android.view.Gravity.CENTER
+        button("Source code on GitHub") { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/saifusys/DotBeat"))) }
+        button("Licenses and credits") { open("Licenses") }
+        text("Privacy: song title and artist are sent to the lyrics providers you turn on. Your place is sent to Open-Meteo. Notifications stay on your phone. No ads or tracking.", 13f, Color.GRAY)
+        text("Unofficial app. Not affiliated with Nothing or any music service.", 13f, Color.GRAY)
+      }
+      "Licenses" -> listOf("DotBeat" to "GNU AGPL-3.0, \u00A9 2026 Saifudheen", "GlyphWorks by linuxct" to "GNU AGPL-3.0 (visualizer adapted)",
+        "Glyph Matrix SDK" to "Nothing's developer terms", "Open-Meteo" to "Weather data, CC BY 4.0", "LRCLIB" to "Community lyrics").forEach { (n, l) -> text("$n\n$l", 17f) }
       "Permissions" -> {
         button("Notification access") { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
         button("Audio and camera") { requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO, android.Manifest.permission.CAMERA), 1) }
@@ -170,6 +244,10 @@ class MainActivity : Activity() {
 
   override fun onActivityResult(request: Int, result: Int, data: Intent?) {
     val uri = data?.data ?: return
+    if (request == 10) {
+      contentResolver.openInputStream(uri)?.use { i -> java.io.File(filesDir, "me").outputStream().use { i.copyTo(it) } }
+      open("About"); return
+    }
     if (request == 9) {
       contentResolver.openInputStream(uri)?.use { i -> java.io.File(filesDir, "font").outputStream().use { i.copyTo(it) } }
       p.edit().putInt("font", 5).apply(); return
@@ -228,13 +306,14 @@ class MainActivity : Activity() {
     var n = 0
     fun save() = p.edit().putString("art", frames.joinToString(";") { String(it) }).apply()
     p.edit().putInt("mode", 4).apply()
-    val info = TextView(this).apply { setTextColor(Color.WHITE) }
+    val info = TextView(this).apply { setTextColor(fg) }
     val pad = object : View(this) {
       private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
       private var ink = '1'
       override fun onDraw(c: Canvas) {
         val s = width / 25f
         for (k in 0 until 625) {
+          if (k == 0) c.drawColor(Color.BLACK)
           dot.color = if (frames[n][k] == '1') Color.WHITE else Color.rgb(45, 45, 45)
           c.drawCircle((k % 25 + .5f) * s, (k / 25 + .5f) * s, s * .4f, dot)
         }
@@ -260,18 +339,18 @@ class MainActivity : Activity() {
   }
 
   private fun button(t: String, run: () -> Unit) = Button(this).apply {
-    text = t; isAllCaps = false; setTextColor(Color.WHITE); setOnClickListener { run() }
-    background = android.graphics.drawable.GradientDrawable().apply { setColor(Color.rgb(28, 28, 28)); cornerRadius = 48f; setStroke(2, Color.rgb(28, 28, 28)) }
+    text = t; isAllCaps = false; setTextColor(fg); setOnClickListener { run() }
+    background = android.graphics.drawable.GradientDrawable().apply { setColor(tile); cornerRadius = 48f; setStroke(2, tile) }
     box.addView(this, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 10, 0, 10) })
   }
 
   private fun toggle(t: String, key: String, def: Boolean) = box.addView(Switch(this).apply {
-    text = t; setTextColor(Color.WHITE); setPadding(0, 24, 0, 24); isChecked = p.getBoolean(key, def)
+    text = t; setTextColor(fg); setPadding(0, 24, 0, 24); isChecked = p.getBoolean(key, def)
     setOnCheckedChangeListener { _, v -> p.edit().putBoolean(key, v).apply() }
   })
 
   private fun slider(t: String, key: String, min: Int, max: Int, def: Int) {
-    val label = TextView(this).apply { setTextColor(Color.WHITE); setPadding(0, 32, 0, 8); text = "$t: ${p.getInt(key, def)}" }
+    val label = TextView(this).apply { setTextColor(fg); setPadding(0, 32, 0, 8); text = "$t: ${p.getInt(key, def)}" }
     box.addView(label)
     box.addView(SeekBar(this).apply {
       this.min = min; this.max = max; progress = p.getInt(key, def)

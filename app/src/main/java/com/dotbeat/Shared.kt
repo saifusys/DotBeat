@@ -7,6 +7,9 @@ import com.nothing.ketchum.GlyphToy
 
 object Shared {
   var toy = false
+  var title = ""
+  var artist = ""
+  var line = ""
   var status = "Waiting for notification access"
   var toyMode = 0
   var learn = false
