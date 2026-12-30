@@ -12,8 +12,9 @@ android {
         applicationId 'com.saifudheen.dotbeat'
         minSdk 34
         targetSdk 34
-        versionCode (System.getenv('VC') ?: '10000').toInteger()
-        versionName '13.0'
+
+        versionCode = (System.getenv("VC") ?: "10000").toInteger()
+        versionName = "13.0"
     }
 
     compileOptions {
@@ -22,7 +23,7 @@ android {
     }
 
     kotlinOptions {
-        jvmTarget = '17'
+        jvmTarget = "17"
     }
 }
 
