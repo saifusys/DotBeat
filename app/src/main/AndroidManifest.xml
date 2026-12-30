@@ -1,0 +1,166 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="com.nothing.ketchum.permission.ENABLE"/>
+  <uses-permission android:name="android.permission.INTERNET"/>
+  <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+  <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+  <uses-permission android:name="android.permission.CAMERA"/>
+  <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA"/>
+  <queries><intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent></queries>
+  <application android:label="DotBeat" android:icon="@drawable/toy">
+    <activity android:name=".MainActivity" android:exported="true" android:theme="@android:style/Theme.Material.NoActionBar">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+    </activity>
+    <activity android:name=".CameraActivity" android:launchMode="singleTop" android:excludeFromRecents="true" android:screenOrientation="portrait" android:theme="@android:style/Theme.Material.NoActionBar"/>
+    
+    <service android:name=".GlyphService" android:exported="true" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+      <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
+    </service>
+    <service android:name=".MusicToy" android:exported="true">
+      <intent-filter><action android:name="com.nothing.glyph.TOY"/></intent-filter>
+      <meta-data android:name="com.nothing.glyph.toy.name" android:resource="@string/t0"/>
+      <meta-data android:name="com.nothing.glyph.toy.image" android:resource="@drawable/toy"/>
+      <meta-data android:name="com.nothing.glyph.toy.aod_support" android:value="1"/>
+      <meta-data android:name="com.nothing.glyph.toy.longpress" android:value="1"/>
+    </service>
+    <service android:name=".VisualizerToy" android:exported="true">
+      <intent-filter><action android:name="com.nothing.glyph.TOY"/></intent-filter>
+      <meta-data android:name="com.nothing.glyph.toy.name" android:resource="@string/t2"/>
+      <meta-data android:name="com.nothing.glyph.toy.image" android:resource="@drawable/toy"/>
+      <meta-data android:name="com.nothing.glyph.toy.aod_support" android:value="1"/>
+      <meta-data android:name="com.nothing.glyph.toy.longpress" android:value="1"/>
+    </service>
+    <service android:name=".CameraToy" android:exported="true">
+      <intent-filter><action android:name="com.nothing.glyph.TOY"/></intent-filter>
+      <meta-data android:name="com.nothing.glyph.toy.name" android:resource="@string/t11"/>
+      <meta-data android:name="com.nothing.glyph.toy.image" android:resource="@drawable/toy"/>
+      <meta-data android:name="com.nothing.glyph.toy.aod_support" android:value="1"/>
+      <meta-data android:name="com.nothing.glyph.toy.longpress" android:value="1"/>
+    </service>
+    <service android:name=".ClockToy" android:exported="true">
+      <intent-filter><action android:name="com.nothing.glyph.TOY"/></intent-filter>
+      <meta-data android:name="com.nothing.glyph.toy.name" android:resource="@string/t3"/>
+      <meta-data android:name="com.nothing.glyph.toy.image" android:resource="@drawable/toy"/>
+      <meta-data android:name="com.nothing.glyph.toy.aod_support" android:value="1"/>
+      <meta-data android:name="com.nothing.glyph.toy.longpress" android:value="1"/>
+    </service>
+    <service android:name=".FocusToy" android:exported="true">
+      <intent-filter><action android:name="com.nothing.glyph.TOY"/></intent-filter>
+      <meta-data android:name="com.nothing.glyph.toy.name" android:resource="@string/t13"/>
+      <meta-data android:name="com.nothing.glyph.toy.image" android:resource="@drawable/toy"/>
+      <meta-data android:name="com.nothing.glyph.toy.aod_support" android:value="1"/>
+      <meta-data android:name="com.nothing.glyph.toy.longpress" android:value="1"/>
+    </service>
+    <service android:name=".SandToy" android:exported="true">
+      <intent-filter><action android:name="com.nothing.glyph.TOY"/></intent-filter>
+      <meta-data android:name="com.nothing.glyph.toy.name" android:resource="@string/t14"/>
+      <meta-data android:name="com.nothing.glyph.toy.image" android:resource="@drawable/toy"/>
+      <meta-data android:name="com.nothing.glyph.toy.aod_support" android:value="1"/>
+      <meta-data android:name="com.nothing.glyph.toy.longpress" android:value="1"/>
+    </service>
+    <service android:name=".MediaToy" android:exported="true">
+      <intent-filter><action android:name="com.nothing.glyph.TOY"/></intent-filter>
+      <meta-data android:name="com.nothing.glyph.toy.name" android:resource="@string/t15"/>
+      <meta-data android:name="com.nothing.glyph.toy.image" android:resource="@drawable/toy"/>
+      <meta-data android:name="com.nothing.glyph.toy.aod_support" android:value="1"/>
+      <meta-data android:name="com.nothing.glyph.toy.longpress" android:value="1"/>
+    </service>
+    <service android:name=".AddonToy" android:exported="true">
+      <intent-filter><action android:name="com.nothing.glyph.TOY"/></intent-filter>
+      <meta-data android:name="com.nothing.glyph.toy.name" android:resource="@string/t16"/>
+      <meta-data android:name="com.nothing.glyph.toy.image" android:resource="@drawable/toy"/>
+      <meta-data android:name="com.nothing.glyph.toy.aod_support" android:value="1"/>
+      <meta-data android:name="com.nothing.glyph.toy.longpress" android:value="1"/>
+    </service>
+    <service android:name=".LevelToy" android:exported="true">
+      <intent-filter><action android:name="com.nothing.glyph.TOY"/></intent-filter>
+      <meta-data android:name="com.nothing.glyph.toy.name" android:resource="@string/t17"/>
+      <meta-data android:name="com.nothing.glyph.toy.image" android:resource="@drawable/toy"/>
+      <meta-data android:name="com.nothing.glyph.toy.aod_support" android:value="1"/>
+      <meta-data android:name="com.nothing.glyph.toy.longpress" android:value="1"/>
+    </service>
+    <service android:name=".BallToy" android:exported="true">
+      <intent-filter><action android:name="com.nothing.glyph.TOY"/></intent-filter>
+      <meta-data android:name="com.nothing.glyph.toy.name" android:resource="@string/t18"/>
+      <meta-data android:name="com.nothing.glyph.toy.image" android:resource="@drawable/toy"/>
+      <meta-data android:name="com.nothing.glyph.toy.aod_support" android:value="1"/>
+      <meta-data android:name="com.nothing.glyph.toy.longpress" android:value="1"/>
+    </service>
+    <service android:name=".LifeToy" android:exported="true">
+      <intent-filter><action android:name="com.nothing.glyph.TOY"/></intent-filter>
+      <meta-data android:name="com.nothing.glyph.toy.name" android:resource="@string/t19"/>
+      <meta-data android:name="com.nothing.glyph.toy.image" android:resource="@drawable/toy"/>
+      <meta-data android:name="com.nothing.glyph.toy.aod_support" android:value="1"/>
+      <meta-data android:name="com.nothing.glyph.toy.longpress" android:value="1"/>
+    </service>
+    <service android:name=".PongToy" android:exported="true">
+      <intent-filter><action android:name="com.nothing.glyph.TOY"/></intent-filter>
+      <meta-data android:name="com.nothing.glyph.toy.name" android:resource="@string/t20"/>
+      <meta-data android:name="com.nothing.glyph.toy.image" android:resource="@drawable/toy"/>
+      <meta-data android:name="com.nothing.glyph.toy.aod_support" android:value="1"/>
+      <meta-data android:name="com.nothing.glyph.toy.longpress" android:value="1"/>
+    </service>
+    <service android:name=".TextToy" android:exported="true">
+      <intent-filter><action android:name="com.nothing.glyph.TOY"/></intent-filter>
+      <meta-data android:name="com.nothing.glyph.toy.name" android:resource="@string/t12"/>
+      <meta-data android:name="com.nothing.glyph.toy.image" android:resource="@drawable/toy"/>
+      <meta-data android:name="com.nothing.glyph.toy.aod_support" android:value="1"/>
+      <meta-data android:name="com.nothing.glyph.toy.longpress" android:value="1"/>
+    </service>
+    <service android:name=".MyArtToy" android:exported="true">
+      <intent-filter><action android:name="com.nothing.glyph.TOY"/></intent-filter>
+      <meta-data android:name="com.nothing.glyph.toy.name" android:resource="@string/t4"/>
+      <meta-data android:name="com.nothing.glyph.toy.image" android:resource="@drawable/toy"/>
+      <meta-data android:name="com.nothing.glyph.toy.aod_support" android:value="1"/>
+      <meta-data android:name="com.nothing.glyph.toy.longpress" android:value="1"/>
+    </service>
+    <service android:name=".AmbientToy" android:exported="true">
+      <intent-filter><action android:name="com.nothing.glyph.TOY"/></intent-filter>
+      <meta-data android:name="com.nothing.glyph.toy.name" android:resource="@string/t5"/>
+      <meta-data android:name="com.nothing.glyph.toy.image" android:resource="@drawable/toy"/>
+      <meta-data android:name="com.nothing.glyph.toy.aod_support" android:value="1"/>
+      <meta-data android:name="com.nothing.glyph.toy.longpress" android:value="1"/>
+    </service>
+    <service android:name=".WeatherToy" android:exported="true">
+      <intent-filter><action android:name="com.nothing.glyph.TOY"/></intent-filter>
+      <meta-data android:name="com.nothing.glyph.toy.name" android:resource="@string/t6"/>
+      <meta-data android:name="com.nothing.glyph.toy.image" android:resource="@drawable/toy"/>
+      <meta-data android:name="com.nothing.glyph.toy.aod_support" android:value="1"/>
+      <meta-data android:name="com.nothing.glyph.toy.longpress" android:value="1"/>
+    </service>
+    <service android:name=".BatteryToy" android:exported="true">
+      <intent-filter><action android:name="com.nothing.glyph.TOY"/></intent-filter>
+      <meta-data android:name="com.nothing.glyph.toy.name" android:resource="@string/t7"/>
+      <meta-data android:name="com.nothing.glyph.toy.image" android:resource="@drawable/toy"/>
+      <meta-data android:name="com.nothing.glyph.toy.aod_support" android:value="1"/>
+      <meta-data android:name="com.nothing.glyph.toy.longpress" android:value="1"/>
+    </service>
+    <service android:name=".DiceToy" android:exported="true">
+      <intent-filter><action android:name="com.nothing.glyph.TOY"/></intent-filter>
+      <meta-data android:name="com.nothing.glyph.toy.name" android:resource="@string/t8"/>
+      <meta-data android:name="com.nothing.glyph.toy.image" android:resource="@drawable/toy"/>
+      <meta-data android:name="com.nothing.glyph.toy.aod_support" android:value="1"/>
+      <meta-data android:name="com.nothing.glyph.toy.longpress" android:value="1"/>
+    </service>
+    <service android:name=".EyesToy" android:exported="true">
+      <intent-filter><action android:name="com.nothing.glyph.TOY"/></intent-filter>
+      <meta-data android:name="com.nothing.glyph.toy.name" android:resource="@string/t9"/>
+      <meta-data android:name="com.nothing.glyph.toy.image" android:resource="@drawable/toy"/>
+      <meta-data android:name="com.nothing.glyph.toy.aod_support" android:value="1"/>
+      <meta-data android:name="com.nothing.glyph.toy.longpress" android:value="1"/>
+    </service>
+    <service android:name=".BreathingToy" android:exported="true">
+      <intent-filter><action android:name="com.nothing.glyph.TOY"/></intent-filter>
+      <meta-data android:name="com.nothing.glyph.toy.name" android:resource="@string/t10"/>
+      <meta-data android:name="com.nothing.glyph.toy.image" android:resource="@drawable/toy"/>
+      <meta-data android:name="com.nothing.glyph.toy.aod_support" android:value="1"/>
+      <meta-data android:name="com.nothing.glyph.toy.longpress" android:value="1"/>
+    </service>
+    
+    <service android:name=".KeyService" android:exported="true" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+      <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
+      <meta-data android:name="android.accessibilityservice" android:resource="@xml/keys"/>
+    </service>
+  </application>
+</manifest>

@@ -1,0 +1,285 @@
+package com.dotbeat
+import android.app.Activity
+import android.content.*
+import android.graphics.*
+import android.os.Bundle
+import android.provider.Settings
+import android.view.MotionEvent
+import android.view.View
+import android.widget.*
+
+class Preview(c: Context) : View(c) {
+  private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+  override fun onDraw(cv: Canvas) {
+    val n = Shared.n
+    val s = minOf(width, height) / n.toFloat()
+    val left = (width - s * n) / 2
+    val f = Shared.frame
+    for (y in 0 until n) for (x in 0 until n) {
+      if (f.size != n * n) break
+      val c = (n - 1) / 2f
+      if ((x - c) * (x - c) + (y - c) * (y - c) > n * n / 4f) continue
+      val v = f[y * n + x].coerceIn(28, 255)
+      paint.color = Color.rgb(v, v, v)
+      cv.drawCircle(left + (x + .5f) * s, (y + .5f) * s, s * .38f, paint)
+    }
+    postInvalidateDelayed(50)
+  }
+}
+
+class MainActivity : Activity() {
+  private lateinit var box: LinearLayout
+  private val p by lazy { Shared.prefs(this) }
+  private var current = ""
+
+  override fun onCreate(b: Bundle?) {
+    super.onCreate(b)
+    val log = java.io.File(filesDir, "crash.txt")
+    val old = Thread.getDefaultUncaughtExceptionHandler()
+    Thread.setDefaultUncaughtExceptionHandler { t, e -> log.writeText(e.stackTraceToString()); old?.uncaughtException(t, e) }
+    if (log.exists()) android.app.AlertDialog.Builder(this).setTitle("Last error").setMessage(log.readText().take(1500))
+      .setPositiveButton("Clear") { _, _ -> log.delete() }.show()
+    open("")
+  }
+
+  override fun onKeyDown(k: Int, e: android.view.KeyEvent): Boolean {
+    val d = when (k) { android.view.KeyEvent.KEYCODE_VOLUME_UP -> 64; android.view.KeyEvent.KEYCODE_VOLUME_DOWN -> -64; else -> return super.onKeyDown(k, e) }
+    if (current.isNotEmpty()) return super.onKeyDown(k, e)
+    p.edit().putInt("bright", (p.getInt("bright", 255) + d).coerceIn(64, 255)).putBoolean("auto", false).apply()
+    open("")
+    return true
+  }
+
+  @Deprecated("Deprecated in Java")
+  override fun onBackPressed() { if (current.isEmpty()) finish() else open("") }
+
+  private fun text(t: String, size: Float, color: Int = Color.WHITE) = TextView(this).apply {
+    text = t; textSize = size; setTextColor(color); setPadding(12, 16, 12, 16); box.addView(this)
+  }
+
+  private fun card(c: Int) = android.graphics.drawable.GradientDrawable().apply { setColor(c); cornerRadius = 60f }
+
+  private fun row(vararg names: String) {
+    val line = LinearLayout(this)
+    for (name in names) line.addView(LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL; gravity = android.view.Gravity.BOTTOM; setPadding(56, 48, 48, 48)
+      background = card(Color.rgb(28, 28, 28)); minimumHeight = 330
+      addView(TextView(context).apply { text = name; textSize = 19f; setTextColor(Color.WHITE) })
+      addView(TextView(context).apply { text = about[name]; textSize = 13f; setTextColor(Color.GRAY) })
+      setOnClickListener { this@MainActivity.open(name) }
+    }, LinearLayout.LayoutParams(0, -1, 1f).apply { setMargins(8, 8, 8, 8) })
+    box.addView(line)
+  }
+
+  private val about = mapOf("Lyrics" to "Words on the Glyph", "Visualizer" to "Dancing bars", "Clock" to "12-hour faces",
+    "Camera" to "Mirror and photos", "Notifications" to "Calls and messages", "Essential Key" to "Press actions",
+    "My content" to "Text, media, drawing", "Toys" to "Games and tools", "Permissions" to "Set up once", "Glyph Toys" to "Choose on the Glyph Button")
+
+  private fun brightness() {
+    val line = LinearLayout(this).apply { setPadding(0, 32, 0, 32) }
+    listOf(64, 128, 192, 255, 0).forEach { v ->
+      val lit = if (v == 0) p.getBoolean("auto", false) else !p.getBoolean("auto", false) && p.getInt("bright", 255) >= v
+      line.addView(TextView(this).apply {
+        text = if (v == 0) "A" else ""; gravity = android.view.Gravity.CENTER; setTextColor(if (lit) Color.BLACK else Color.WHITE)
+        background = card(if (lit) Color.rgb(225, 225, 225) else Color.rgb(50, 50, 50))
+        setOnClickListener { p.edit().putBoolean("auto", v == 0).apply(); if (v > 0) p.edit().putInt("bright", v).apply(); this@MainActivity.open("") }
+      }, LinearLayout.LayoutParams(0, if (v == 0) 90 else 30, 1f).apply { setMargins(12, if (v == 0) 0 else 30, 12, 0) })
+    }
+    box.addView(line)
+  }
+
+  private fun show(mode: Int) = button("Show on Glyph now") { p.edit().putInt("mode", mode).putBoolean("off", false).apply() }
+
+  private fun pick(request: Int) = startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), request)
+
+  private fun field(hint: String, key: String, label: String) {
+    val e = EditText(this).apply { this.hint = hint; setText(p.getString(key, "")); setTextColor(Color.WHITE); setHintTextColor(Color.GRAY) }
+    box.addView(e)
+    button(label) { p.edit().putString(key, e.text.toString().trim()).apply() }
+  }
+
+  private fun open(name: String) {
+    current = name
+    box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 96, 32, 96) }
+    setContentView(ScrollView(this).apply { setBackgroundColor(Color.BLACK); addView(box) })
+    text(name.ifEmpty { "DotBeat" }, 44f).typeface = Typeface.SERIF
+    if (name.isEmpty() || name in listOf("Lyrics", "Clock", "Visualizer")) box.addView(Preview(this), LinearLayout.LayoutParams(-1, 620))
+    when (name) {
+      "" -> {
+        text("Made by Saifudheen  \u2022  12.0", 13f, Color.GRAY)
+        brightness()
+        toggle("Glyph output off", "off", false)
+        val status = text("", 13f, Color.GRAY)
+        status.postDelayed(object : Runnable { override fun run() { status.text = Shared.status; if (status.isAttachedToWindow) status.postDelayed(this, 1000) } }, 300)
+        text("Display", 15f, Color.GRAY); row("Lyrics", "Visualizer"); row("Clock", "Camera")
+        text("Tools", 15f, Color.GRAY); row("Glyph Toys"); row("Notifications", "Essential Key"); row("My content", "Toys"); row("Permissions")
+      }
+      "Lyrics" -> {
+        toggle("Lyrics on", "lyricsOn", true); show(0)
+        cycle("Font", "font", listOf("Dot", "Mono", "Sans", "Serif", "Condensed", "My font"))
+        button("Import a .ttf or .otf font") { pick(9) }
+        cycle("Dot font size", "big", listOf("Small", "Large"))
+        slider("Other font size", "size", 6, 22, 11)
+        toggle("Bold", "bold", false); toggle("Still text", "still", true); toggle("Roll whole line", "roll", true)
+        cycle("Style", "lyric", listOf("Full line", "Word by word", "Two words", "Player live lyrics"))
+        cycle("Animation", "anim", listOf("None", "Slide up", "Typewriter", "Blink in", "Drop down", "Fade", "Rain in", "Curtain", "Glitch", "Wave"))
+        slider("Timing (10 = normal)", "offset", 0, 30, 10); slider("Scroll speed", "speed", 4, 35, 14)
+        toggle("Song progress ring", "ring", false)
+        field("Custom lyrics API (blank = lrclib.net)", "api", "Save API")
+        button("Show last lyrics search result") { Toast.makeText(this, Lyrics.status, Toast.LENGTH_LONG).show() }
+      }
+      "Visualizer" -> { show(2); cycle("Style", "eq", listOf("Bars", "Mirror", "Burst", "Wave", "Peaks", "Pulse", "Galaxy", "Heartbeat", "Towers", "Centre towers", "Level fill")) }
+      "Clock" -> { show(3); cycle("Face", "face", listOf("Stacked", "Digital AM/PM", "Analog", "Seconds ring", "Hour dots", "Minute fill")); toggle("Clock when nothing is playing", "idle", false) }
+      "Camera" -> {
+        button("Open camera") { startActivity(Intent(this, CameraActivity::class.java)) }
+        slider("Stays on (seconds)", "camStay", 10, 120, 45); slider("Auto photo after (0 = off)", "camAuto", 0, 15, 0); slider("Zoom", "camZoom", 1, 10, 1)
+      }
+      "Notifications" -> {
+        toggle("Calls", "calls", true); toggle("Notifications", "notes", true); slider("Seconds shown", "alert", 3, 20, 8)
+        cycle("Text", "nstyle", listOf("App + sender", "App only", "Sender only", "Sender + message"))
+        cycle("Border", "nframe", listOf("None", "Ring", "Blinking ring"))
+      }
+      "Essential Key" -> keys()
+      "My content" -> {
+        field("Custom text", "custom", "Save text"); show(12)
+        button("Pick image, GIF or video") { pick(7) }
+        button("Import add-on (.js)") { pick(8) }
+        cycle("Add-on number", "addon", (1..20).map { "$it" })
+        button("Draw") { open("Draw") }
+      }
+      "Draw" -> builder()
+      "Toys" -> {
+        Shared.modes.forEachIndexed { i, n -> if (i in listOf(5, 6, 7, 8, 9, 10, 13, 14, 17, 18, 19, 20)) button(n) { p.edit().putInt("mode", i).putBoolean("off", false).apply() } }
+        field("City for weather", "city", "Save city"); slider("Focus minutes", "focus", 1, 90, 25)
+      }
+      "Glyph Toys" -> {
+        text("Add only the toys you want. The Glyph Button then moves between just those.", 15f)
+        button("Open Nothing's toy manager") {
+          try { startActivity(Intent().setComponent(ComponentName("com.nothing.thirdparty", "com.nothing.thirdparty.matrix.toys.manager.ToysManagerActivity"))) }
+          catch (e: Exception) { Toast.makeText(this, "Open Settings, then Glyph Interface", Toast.LENGTH_LONG).show() }
+        }
+      }
+      "Permissions" -> {
+        button("Notification access") { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+        button("Audio and camera") { requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO, android.Manifest.permission.CAMERA), 1) }
+        button("Display over other apps") { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:$packageName"))) }
+        button("Essential Key service") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+      }
+    }
+  }
+
+  override fun onActivityResult(request: Int, result: Int, data: Intent?) {
+    val uri = data?.data ?: return
+    if (request == 9) {
+      contentResolver.openInputStream(uri)?.use { i -> java.io.File(filesDir, "font").outputStream().use { i.copyTo(it) } }
+      p.edit().putInt("font", 5).apply(); return
+    }
+    if (request == 8) {
+      try {
+        val name = contentResolver.query(uri, null, null, null, null)?.use { c ->
+          c.moveToFirst(); c.getString(c.getColumnIndexOrThrow(android.provider.OpenableColumns.DISPLAY_NAME))
+        } ?: "addon.js"
+        val code = contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+        require(name.endsWith(".js") && code.size < 200000 && String(code).contains("function frame"))
+        val dir = java.io.File(filesDir, "addons").apply { mkdirs() }
+        java.io.File(dir, java.io.File(name).name).writeBytes(code)
+        val index = dir.list()!!.sorted().indexOf(java.io.File(name).name)
+        p.edit().putInt("addon", index).putInt("mode", 16).apply()
+        Toast.makeText(this, "Add-on installed", Toast.LENGTH_LONG).show()
+      } catch (e: Exception) { Toast.makeText(this, "Not a DotBeat add-on", Toast.LENGTH_LONG).show() }
+      return
+    }
+    if (request != 7) return
+    Toast.makeText(this, "Converting...", Toast.LENGTH_SHORT).show()
+    kotlin.concurrent.thread {
+      val ok = try { Media.convert(this, uri); true } catch (e: Exception) { false }
+      runOnUiThread {
+        if (ok) p.edit().putInt("mode", 15).apply()
+        Toast.makeText(this, if (ok) "Showing on Glyph" else "Could not read that file", Toast.LENGTH_LONG).show()
+      }
+    }
+  }
+
+  private fun cycle(title: String, key: String, names: List<String>) {
+    lateinit var btn: Button
+    val def = if (key == "eq") 8 else 0
+    fun label() = "$title: ${names[p.getInt(key, def) % names.size]}"
+    btn = button(label()) { p.edit().putInt(key, (p.getInt(key, def) + 1) % names.size).apply(); btn.text = label() }
+  }
+
+  private fun keys() {
+    button("1. Turn on Key service") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+    button("2. Learn my key (tap, then press it)") { Shared.learn = true }
+    listOf("Single press", "Double press", "Triple press", "Long press").forEachIndexed { g, name ->
+      cycle(name, "g$g", KeyService.actions)
+      button("$name: choose app (for Open app)") {
+        val apps = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+          .sortedBy { it.loadLabel(packageManager).toString().lowercase() }
+        android.app.AlertDialog.Builder(this).setItems(apps.map { it.loadLabel(packageManager).toString() }.toTypedArray()) { _, i ->
+          p.edit().putString("app$g", apps[i].activityInfo.packageName).putInt("g$g", KeyService.actions.indexOf("Open app")).apply(); open("Essential Key")
+        }.show()
+      }
+    }
+  }
+
+  private fun builder() {
+    val frames = p.getString("art", "")!!.split(";").filter { it.length == 625 }.map { it.toCharArray() }.toMutableList()
+    if (frames.isEmpty()) frames.add(CharArray(625) { '0' })
+    var n = 0
+    fun save() = p.edit().putString("art", frames.joinToString(";") { String(it) }).apply()
+    p.edit().putInt("mode", 4).apply()
+    val info = TextView(this).apply { setTextColor(Color.WHITE) }
+    val pad = object : View(this) {
+      private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
+      private var ink = '1'
+      override fun onDraw(c: Canvas) {
+        val s = width / 25f
+        for (k in 0 until 625) {
+          dot.color = if (frames[n][k] == '1') Color.WHITE else Color.rgb(45, 45, 45)
+          c.drawCircle((k % 25 + .5f) * s, (k / 25 + .5f) * s, s * .4f, dot)
+        }
+        info.text = "Frame ${n + 1} of ${frames.size}"
+      }
+      override fun onTouchEvent(e: MotionEvent): Boolean {
+        parent.requestDisallowInterceptTouchEvent(true)
+        val s = width / 25f
+        val x = (e.x / s).toInt(); val y = (e.y / s).toInt()
+        if (x in 0..24 && y in 0..24) {
+          if (e.action == MotionEvent.ACTION_DOWN) ink = if (frames[n][y * 25 + x] == '1') '0' else '1'
+          frames[n][y * 25 + x] = ink; save(); invalidate()
+        }
+        return true
+      }
+    }
+    box.addView(info)
+    box.addView(pad, LinearLayout.LayoutParams(-1, resources.displayMetrics.widthPixels - 96))
+    button("Add frame (copies this one)") { frames.add(n + 1, frames[n].clone()); n++; save(); pad.invalidate() }
+    button("Next frame") { n = (n + 1) % frames.size; pad.invalidate() }
+    button("Delete frame") { if (frames.size > 1) frames.removeAt(n) else frames[0].fill('0'); n = 0; save(); pad.invalidate() }
+    slider("Frame time (ms)", "frameMs", 80, 1000, 300)
+  }
+
+  private fun button(t: String, run: () -> Unit) = Button(this).apply {
+    text = t; isAllCaps = false; setTextColor(Color.WHITE); setOnClickListener { run() }
+    background = android.graphics.drawable.GradientDrawable().apply { setColor(Color.rgb(28, 28, 28)); cornerRadius = 48f; setStroke(2, Color.rgb(28, 28, 28)) }
+    box.addView(this, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 10, 0, 10) })
+  }
+
+  private fun toggle(t: String, key: String, def: Boolean) = box.addView(Switch(this).apply {
+    text = t; setTextColor(Color.WHITE); setPadding(0, 24, 0, 24); isChecked = p.getBoolean(key, def)
+    setOnCheckedChangeListener { _, v -> p.edit().putBoolean(key, v).apply() }
+  })
+
+  private fun slider(t: String, key: String, min: Int, max: Int, def: Int) {
+    val label = TextView(this).apply { setTextColor(Color.WHITE); setPadding(0, 32, 0, 8); text = "$t: ${p.getInt(key, def)}" }
+    box.addView(label)
+    box.addView(SeekBar(this).apply {
+      this.min = min; this.max = max; progress = p.getInt(key, def)
+      setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+        override fun onProgressChanged(s: SeekBar?, v: Int, u: Boolean) { label.text = "$t: $v"; p.edit().putInt(key, v).apply() }
+        override fun onStartTrackingTouch(s: SeekBar?) {}
+        override fun onStopTrackingTouch(s: SeekBar?) {}
+      })
+    })
+  }
+}
