@@ -30,6 +30,25 @@ class Preview(c: Context) : View(c) {
   }
 }
 
+class Intro(c: Context) : View(c) {
+  private val start = System.currentTimeMillis()
+  private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+  override fun onDraw(cv: Canvas) {
+    val t = System.currentTimeMillis() - start
+    cv.drawColor(Color.BLACK)
+    val gap = width / 16f
+    intArrayOf(2, 4, 7, 5, 6, 3, 2).forEachIndexed { col, h ->
+      val grow = ((t - col * 60) / 450f).coerceIn(0f, 1f)
+      for (row in 0 until (h * grow + .5f).toInt()) {
+        paint.color = if (col == 2 && row == 6) Color.rgb(215, 25, 33) else Color.WHITE
+        cv.drawCircle(width / 2f + (col - 3) * gap, height / 2f + (3 - row) * gap, gap * .38f, paint)
+      }
+    }
+    if (t > 1100) alpha = (1f - (t - 1100) / 300f).coerceAtLeast(0f)
+    if (t < 1400) postInvalidateOnAnimation() else post { (parent as? android.view.ViewGroup)?.removeView(this) }
+  }
+}
+
 class MainActivity : Activity() {
   private val dark get() = (resources.configuration.uiMode and 48) == 32
   private val bg get() = if (dark) Color.BLACK else Color.rgb(242, 242, 242)
@@ -38,6 +57,18 @@ class MainActivity : Activity() {
   private lateinit var box: LinearLayout
   private val p by lazy { Shared.prefs(this) }
   private var current = ""
+  private var scroller: ScrollView? = null
+
+  // press-in animation with a small vibration
+  private fun feel(v: View) = v.setOnTouchListener { x, e ->
+    if (e.action == MotionEvent.ACTION_DOWN) {
+      x.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+      x.animate().scaleX(.94f).scaleY(.94f).setDuration(70).start()
+    } else if (e.action == MotionEvent.ACTION_UP || e.action == MotionEvent.ACTION_CANCEL) {
+      x.animate().scaleX(1f).scaleY(1f).setDuration(180).setInterpolator(android.view.animation.OvershootInterpolator()).start()
+    }
+    false
+  }
 
   override fun onCreate(b: Bundle?) {
     super.onCreate(b)
@@ -47,6 +78,7 @@ class MainActivity : Activity() {
     if (log.exists()) android.app.AlertDialog.Builder(this).setTitle("Last error").setMessage(log.readText().take(1500))
       .setPositiveButton("Clear") { _, _ -> log.delete() }.show()
     open("")
+    if (b == null && !intent.getBooleanExtra("ask", false)) addContentView(Intro(this), android.view.ViewGroup.LayoutParams(-1, -1))
     if (intent.getBooleanExtra("ask", false)) { open("AI"); voice(20) }
   }
 
@@ -74,14 +106,15 @@ class MainActivity : Activity() {
       background = card(tile); minimumHeight = 330
       addView(TextView(context).apply { text = name; textSize = 19f; setTextColor(fg) })
       addView(TextView(context).apply { text = about[name]; textSize = 13f; setTextColor(Color.GRAY) })
-      setOnClickListener { this@MainActivity.open(name) }
+      setOnClickListener { if (name == "Widgets") this@MainActivity.startActivity(Intent(this@MainActivity, StudioActivity::class.java)) else this@MainActivity.open(name) }
+      this@MainActivity.feel(this)
     }, LinearLayout.LayoutParams(0, -1, 1f).apply { setMargins(8, 8, 8, 8) })
     box.addView(line)
   }
 
   private val about = mapOf("Lyrics" to "Words on the Glyph", "Visualizer" to "Dancing bars", "Clock" to "12-hour faces",
     "Camera" to "Mirror and photos", "Notifications" to "Calls and messages", "Essential Key" to "Press actions",
-    "My content" to "Text, media, drawing", "Toys" to "Games and tools", "Permissions" to "Set up once", "Weather" to "Live conditions", "About" to "Me and licenses", "AI" to "Ask, notes, make toys", "Glyph Toys" to "Choose on the Glyph Button")
+    "My content" to "Text, media, drawing", "Toys" to "Games and tools", "Permissions" to "Set up once", "Weather" to "Live conditions", "About" to "Me and licenses", "AI" to "Ask, notes, make toys", "Widgets" to "Gallery and studio", "Glyph Toys" to "Choose on the Glyph Button")
 
   private fun brightness() {
     val line = LinearLayout(this).apply { setPadding(0, 32, 0, 32) }
@@ -91,6 +124,7 @@ class MainActivity : Activity() {
         text = if (v == 0) "A" else ""; gravity = android.view.Gravity.CENTER; setTextColor(if (lit) bg else fg)
         background = card(if (lit) fg else Color.GRAY)
         setOnClickListener { p.edit().putBoolean("auto", v == 0).apply(); if (v > 0) p.edit().putInt("bright", v).apply(); this@MainActivity.open("") }
+        feel(this)
       }, LinearLayout.LayoutParams(0, if (v == 0) 90 else 30, 1f).apply { setMargins(12, if (v == 0) 0 else 30, 12, 0) })
     }
     box.addView(line)
@@ -176,20 +210,26 @@ class MainActivity : Activity() {
   }
 
   private fun open(name: String) {
+    val keep = if (name == current) scroller?.scrollY ?: 0 else 0
+    val fresh = name != current
     current = name
     box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 96, 32, 96) }
-    setContentView(ScrollView(this).apply { setBackgroundColor(bg); addView(box) })
+    val sv = ScrollView(this).apply { setBackgroundColor(bg); addView(box) }
+    scroller = sv
+    setContentView(sv)
+    if (keep > 0) sv.post { sv.scrollTo(0, keep) }
+    if (fresh) { box.alpha = 0f; box.translationY = 60f; box.animate().alpha(1f).translationY(0f).setDuration(220).start() }
     text(name.ifEmpty { "DotBeat" }, 44f).typeface = Typeface.SERIF
     if (name.isEmpty() || name in listOf("Lyrics", "Clock", "Visualizer")) box.addView(Preview(this), LinearLayout.LayoutParams(-1, 620))
     when (name) {
       "" -> {
-        text("Made by Saifudheen  \u2022  17.0", 13f, Color.GRAY)
+        text("Made by Saifudheen  \u2022  19.0", 13f, Color.GRAY)
         brightness()
         toggle("Glyph output off", "off", false)
         val status = text("", 13f, Color.GRAY)
         status.postDelayed(object : Runnable { override fun run() { status.text = Shared.status; if (status.isAttachedToWindow) status.postDelayed(this, 1000) } }, 300)
         text("Display", 15f, Color.GRAY); row("Lyrics", "Visualizer"); row("Clock", "Camera")
-        text("Tools", 15f, Color.GRAY); row("Glyph Toys"); row("Notifications", "Essential Key"); row("My content", "Toys"); row("AI"); row("Weather", "About"); row("Permissions")
+        text("Tools", 15f, Color.GRAY); row("Glyph Toys"); row("Notifications", "Essential Key"); row("My content", "Toys"); row("Widgets"); row("AI"); row("Weather", "About"); row("Permissions")
       }
       "Lyrics" -> {
         toggle("Lyrics on", "lyricsOn", true); show(0)
@@ -218,6 +258,8 @@ class MainActivity : Activity() {
       "Visualizer" -> { show(2); cycle("Style", "eq", listOf("Bars", "Mirror", "Burst", "Wave", "Peaks", "Pulse", "Galaxy", "Heartbeat", "Towers", "Centre towers", "Level fill")) }
       "Clock" -> { show(3); cycle("Face", "face", listOf("Stacked", "Digital AM/PM", "Analog", "Seconds ring", "Hour dots", "Minute fill")); toggle("Clock when nothing is playing", "idle", false); toggle("Hourly chime (show time on the hour)", "chime", false) }
       "Camera" -> {
+        cycle("Timer (0 = off)", "timer", listOf("0", "3 s", "5 s", "10 s"))
+        toggle("Use timer for Glyph and Essential Key too", "backTimer", false)
         button("Open camera") { startActivity(Intent(this, CameraActivity::class.java)) }
         slider("Stays on (seconds)", "camStay", 10, 120, 45); slider("Auto photo after (0 = off)", "camAuto", 0, 15, 0); slider("Zoom", "camZoom", 1, 10, 1)
       }
@@ -423,13 +465,14 @@ class MainActivity : Activity() {
 
   private fun button(t: String, run: () -> Unit) = Button(this).apply {
     text = t; isAllCaps = false; setTextColor(fg); setOnClickListener { run() }
+    feel(this)
     background = android.graphics.drawable.GradientDrawable().apply { setColor(tile); cornerRadius = 48f; setStroke(2, tile) }
     box.addView(this, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 10, 0, 10) })
   }
 
   private fun toggle(t: String, key: String, def: Boolean) = box.addView(Switch(this).apply {
     text = t; setTextColor(fg); setPadding(0, 24, 0, 24); isChecked = p.getBoolean(key, def)
-    setOnCheckedChangeListener { _, v -> p.edit().putBoolean(key, v).apply() }
+    setOnCheckedChangeListener { s, v -> s.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY); p.edit().putBoolean(key, v).apply() }
   })
 
   private fun slider(t: String, key: String, min: Int, max: Int, def: Int) {

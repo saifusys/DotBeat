@@ -46,7 +46,7 @@ class CameraActivity : Activity() {
     info = TextView(this).apply { setTextColor(Color.WHITE) }
     box.addView(info)
     box.addView(Preview(this), LinearLayout.LayoutParams(-1, 800))
-    listOf<Pair<String, () -> Unit>>("CAPTURE" to { snap() }, "3 second timer" to { timer(3) }, "Wide" to { setZoom(minZoom) },
+    listOf<Pair<String, () -> Unit>>("CAPTURE" to { capture(false) }, "Timer: off / 3 / 5 / 10" to { nextTimer() }, "Wide" to { setZoom(minZoom) },
       "1x" to { setZoom(1f) }, "3x periscope" to { setZoom(3f) }, "Mirror on/off" to { mirror = !mirror })
       .forEach { (t, f) -> box.addView(Button(this).apply { text = t; isFocusable = false; setOnClickListener { f() } }) }
     setContentView(ScrollView(this).apply { setBackgroundColor(Color.BLACK); addView(box) })
@@ -61,12 +61,12 @@ class CameraActivity : Activity() {
   override fun onResume() {
     super.onResume()
     val gen = ++generation
-    Shared.shoot = { if (hidden) timer(3) else snap() }
+    Shared.shoot = { capture(hidden) }
     if (hidden) {
       zoom = Shared.prefs(this).getInt("camZoom", 1).toFloat()
       h.postDelayed({ finish() }, Shared.prefs(this).getInt("camStay", 45) * 1000L)
       val auto = Shared.prefs(this).getInt("camAuto", 0)
-      if (auto > 0) h.postDelayed({ timer(3) }, maxOf(0, auto - 3) * 1000L)
+      if (auto > 0) h.postDelayed({ capture(true) }, auto * 1000L)
     }
     if (checkSelfPermission(android.Manifest.permission.CAMERA) != 0) { requestPermissions(arrayOf(android.Manifest.permission.CAMERA), 2); return }
     val manager = getSystemService(CameraManager::class.java)
@@ -140,6 +140,20 @@ class CameraActivity : Activity() {
     q.set(CaptureRequest.JPEG_ORIENTATION, 90)
     session?.capture(q.build(), null, h)
     } catch (e: Exception) { info.text = "Photo failed, try again" }
+  }
+
+  private fun seconds() = intArrayOf(0, 3, 5, 10)[Shared.prefs(this).getInt("timer", 0) % 4]
+
+  // launched from the back of the phone: shoot at once unless the toggle is on
+  private fun capture(fromBack: Boolean) {
+    if (Shared.count > 0) return
+    timer(if (fromBack && !Shared.prefs(this).getBoolean("backTimer", false)) 0 else seconds())
+  }
+
+  private fun nextTimer() {
+    val p = Shared.prefs(this)
+    p.edit().putInt("timer", (p.getInt("timer", 0) + 1) % 4).apply()
+    Toast.makeText(this, if (seconds() == 0) "Timer off" else "Timer ${seconds()} s", Toast.LENGTH_SHORT).show()
   }
 
   private fun timer(s: Int) {

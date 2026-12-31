@@ -92,6 +92,8 @@ class GlyphService : NotificationListenerService() {
     val d = m?.metadata
     Shared.title = d?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: ""
     Shared.artist = d?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: ""
+    val total = d?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+    m?.playbackState?.let { if (total > 0) Shared.progress = ((it.position + now - it.lastPositionUpdateTime) / total.toFloat()).coerceIn(0f, 1f) }
     if (now - widgetAt > 1000) { widgetAt = now; try { Widgets.refresh(this) } catch (e: Exception) {} }
     val title = d?.getString(MediaMetadata.METADATA_KEY_TITLE)
     if (now < Shared.msgUntil) text(Shared.msg, null)
