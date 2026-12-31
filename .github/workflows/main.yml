@@ -50,4 +50,5 @@ jobs:
           echo "$KEY" | base64 -d > key.jks
           TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
           $TOOLS/apksigner sign --ks key.jks --ks-pass env:PASS --out "DotBeat-$VERSION.apk" app/build/outputs/apk/release/app-release-unsigned.apk
-          gh release create "v$VERSION-$GITHUB_RUN_NUMBER" "DotBeat-$VERSION.apk" --title "DotBeat $VERSION" --notes "Made by Saifudheen. Unofficial, not affiliated with Nothing."
+          gh release create "v$VERSION-$GITHUB_RUN_NUMBER" "DotBeat-$VERSION.apk" --title "DotBeat $VERSION" --notes-file CHANGELOG.md
+          
