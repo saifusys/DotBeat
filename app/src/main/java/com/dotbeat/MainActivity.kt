@@ -78,6 +78,8 @@ class MainActivity : Activity() {
     if (log.exists()) android.app.AlertDialog.Builder(this).setTitle("Last error").setMessage(log.readText().take(1500))
       .setPositiveButton("Clear") { _, _ -> log.delete() }.show()
     open("")
+    if (b == null && intent.action == Intent.ACTION_MAIN) Shared.prefs(this).getInt("startTab", 0).let { if (it > 0) Nav.go(this, it) }
+    if (intent.getBooleanExtra("tools", false)) open("AI")
     if (b == null && !intent.getBooleanExtra("ask", false)) addContentView(Intro(this), android.view.ViewGroup.LayoutParams(-1, -1))
     if (intent.getBooleanExtra("ask", false)) { open("AI"); voice(20) }
   }
@@ -106,7 +108,7 @@ class MainActivity : Activity() {
       background = card(tile); minimumHeight = 330
       addView(TextView(context).apply { text = name; textSize = 19f; setTextColor(fg) })
       addView(TextView(context).apply { text = about[name]; textSize = 13f; setTextColor(Color.GRAY) })
-      setOnClickListener { if (name == "Widgets") this@MainActivity.startActivity(Intent(this@MainActivity, StudioActivity::class.java)) else this@MainActivity.open(name) }
+      setOnClickListener { if (name == "Dot AI") this@MainActivity.startActivity(Intent(this@MainActivity, AssistantActivity::class.java)) else if (name == "Widgets") this@MainActivity.startActivity(Intent(this@MainActivity, StudioActivity::class.java)) else this@MainActivity.open(name) }
       this@MainActivity.feel(this)
     }, LinearLayout.LayoutParams(0, -1, 1f).apply { setMargins(8, 8, 8, 8) })
     box.addView(line)
@@ -114,7 +116,7 @@ class MainActivity : Activity() {
 
   private val about = mapOf("Lyrics" to "Words on the Glyph", "Visualizer" to "Dancing bars", "Clock" to "12-hour faces",
     "Camera" to "Mirror and photos", "Notifications" to "Calls and messages", "Essential Key" to "Press actions",
-    "My content" to "Text, media, drawing", "Toys" to "Games and tools", "Permissions" to "Set up once", "Weather" to "Live conditions", "About" to "Me and licenses", "AI" to "Ask, notes, make toys", "Widgets" to "Gallery and studio", "Glyph Toys" to "Choose on the Glyph Button")
+    "My content" to "Text, media, drawing", "Toys" to "Games and tools", "Permissions" to "Set up once", "Weather" to "Live conditions", "About" to "Me and licenses", "Dot AI" to "Chat, voice and assistant", "Widgets" to "Gallery and studio", "Glyph Toys" to "Choose on the Glyph Button")
 
   private fun brightness() {
     val line = LinearLayout(this).apply { setPadding(0, 32, 0, 32) }
@@ -216,20 +218,23 @@ class MainActivity : Activity() {
     box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 96, 32, 96) }
     val sv = ScrollView(this).apply { setBackgroundColor(bg); addView(box) }
     scroller = sv
-    setContentView(sv)
+    if (name.isEmpty()) setContentView(LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL; setBackgroundColor(bg)
+      addView(sv, LinearLayout.LayoutParams(-1, 0, 1f)); addView(Nav.bar(this@MainActivity, 0))
+    }) else setContentView(sv)
     if (keep > 0) sv.post { sv.scrollTo(0, keep) }
     if (fresh) { box.alpha = 0f; box.translationY = 60f; box.animate().alpha(1f).translationY(0f).setDuration(220).start() }
     text(name.ifEmpty { "DotBeat" }, 44f).typeface = Typeface.SERIF
     if (name.isEmpty() || name in listOf("Lyrics", "Clock", "Visualizer")) box.addView(Preview(this), LinearLayout.LayoutParams(-1, 620))
     when (name) {
       "" -> {
-        text("Made by Saifudheen  \u2022  19.0", 13f, Color.GRAY)
+        text("Made by Saifudheen  \u2022  21.0", 13f, Color.GRAY)
         brightness()
         toggle("Glyph output off", "off", false)
         val status = text("", 13f, Color.GRAY)
         status.postDelayed(object : Runnable { override fun run() { status.text = Shared.status; if (status.isAttachedToWindow) status.postDelayed(this, 1000) } }, 300)
         text("Display", 15f, Color.GRAY); row("Lyrics", "Visualizer"); row("Clock", "Camera")
-        text("Tools", 15f, Color.GRAY); row("Glyph Toys"); row("Notifications", "Essential Key"); row("My content", "Toys"); row("Widgets"); row("AI"); row("Weather", "About"); row("Permissions")
+        text("Tools", 15f, Color.GRAY); row("Glyph Toys"); row("Notifications", "Essential Key"); row("My content", "Toys"); row("Widgets"); row("Dot AI"); row("Weather", "About"); row("Permissions")
       }
       "Lyrics" -> {
         toggle("Lyrics on", "lyricsOn", true); show(0)

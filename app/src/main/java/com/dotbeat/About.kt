@@ -10,7 +10,10 @@ object About {
     "Good to know" to "The Essential Key does not work while the screen is fully off. Some songs have no lyrics. Spotify's own lyrics cannot be read by other apps.",
     "Coming ideas" to "Backup and restore of settings, schedules by time of day, more widget styles and more languages on the dot font.",
     "AI" to "Optional. Uses your own OpenAI-compatible API. Nothing is sent unless you use an AI button.",
-    "What's new in 19.0" to "Widget gallery, new widget designs and a widget studio for your own layouts.",
+    "What's new in 21.0" to "Music tab with Audius streaming, crossfade, crossfeed, downloads where artists allow, a remote for other players, bottom tabs and dotted widgets.",
+    "Credits" to "Music: Audius. Playback: AndroidX Media3 (Apache 2.0).",
+    "Added in 20.0" to "Dot AI chat with voice, phone commands and digital assistant support. Gemini voice is optional and sends the answer text to Google.",
+    "Added in 19.0" to "Widget gallery, new widget designs and a widget studio for your own layouts.",
     "Added in 18.0" to "Press animations, haptic feedback, animated launch and camera timer options.",
     "Added in 17.0" to "Fixed the repeating ring with live lyrics, and added a switch for it.",
     "Added in 16.0" to "AI questions, voice notes, weather advice, AI toy maker and an Ask AI key action."

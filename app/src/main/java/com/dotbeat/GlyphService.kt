@@ -61,6 +61,11 @@ class GlyphService : NotificationListenerService() {
       else if (callKey == s.key) callKey = null
       return
     }
+    if (n.category == Notification.CATEGORY_MESSAGE && n.flags and Notification.FLAG_GROUP_SUMMARY == 0) {
+      val from = try { packageManager.getApplicationLabel(packageManager.getApplicationInfo(s.packageName, 0)).toString() } catch (e: Exception) { s.packageName }
+      Shared.messages.remove(from)
+      Shared.messages[from] = "$title says ${n.extras.getCharSequence(Notification.EXTRA_TEXT) ?: ""}"
+    }
     if (!p.getBoolean("notes", true) || s.isOngoing || s.packageName == packageName || title.isEmpty()) return
     if (n.category == Notification.CATEGORY_TRANSPORT || n.extras.containsKey(Notification.EXTRA_MEDIA_SESSION)) return
     if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return

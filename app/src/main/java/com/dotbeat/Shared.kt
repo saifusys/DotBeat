@@ -10,6 +10,7 @@ object Shared {
   var title = ""
   var artist = ""
   var line = ""
+  val messages = LinkedHashMap<String, String>()
   var progress = 0f
   var status = "Waiting for notification access"
   var toyMode = 0

@@ -21,7 +21,7 @@ object Widgets {
   private const val glyphs = "25755 65656 34443 65556 74647 74644 34553 55755 72227 11152 55655 44447 57755 65555 25552 65644 25573 65655 34216 72222 55557 55552 55775 55255 55222 71247 75557 26227 71747 71317 55711 74717 74757 71111 75757 75717 02020 00002 51245 25200 00700 11244"
   private val dots = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:.%\u00B0-/".toList().zip(glyphs.split(" ")).toMap()
 
-  private fun bg(wide: Boolean) = "rect|${if (wide) 100 else 50}|50|0|${if (wide) 200 else 100}|100|3|100|0|"
+  private fun bg(wide: Boolean) = "rect|${if (wide) 100 else 50}|50|0|${if (wide) 200 else 100}|100|3|100|0|~grid|${if (wide) 100 else 50}|50|0|${if (wide) 200 else 100}|100|2|22|0|"
   fun isWide(name: String) = name in listOf("Music", "Lyrics", "Custom2")
 
   fun preset(name: String): String = when (name) {
@@ -72,6 +72,7 @@ object Widgets {
       val frac = if (l.v == "song") Shared.progress else level(c) / 100f
       when (l.t) {
         "rect" -> cv.drawRoundRect(l.x - l.w / 2, l.y - l.h / 2, l.x + l.w / 2, l.y + l.h / 2, 20f, 20f, p)
+        "grid" -> { var gx = l.x - l.w / 2 + 8; while (gx < l.x + l.w / 2 - 4) { var gy = l.y - l.h / 2 + 8; while (gy < l.y + l.h / 2 - 4) { cv.drawCircle(gx, gy, .8f, p); gy += 8 }; gx += 8 } }
         "circle" -> cv.drawCircle(l.x, l.y, l.s, p)
         "bar" -> {
           p.alpha = 60; cv.drawRoundRect(l.x - l.w / 2, l.y - l.h / 2, l.x + l.w / 2, l.y + l.h / 2, l.h, l.h, p)

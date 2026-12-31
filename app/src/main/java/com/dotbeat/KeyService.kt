@@ -61,7 +61,7 @@ class KeyService : AccessibilityService() {
           val id = c.cameraIdList.first { c.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }
           torch = !torch; c.setTorchMode(id, torch)
         }
-        "Ask AI" -> startActivity(Intent(this, MainActivity::class.java).putExtra("ask", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        "Ask AI" -> startActivity(Intent(this, AssistantActivity::class.java).putExtra("listen", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         "Screenshot" -> performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT)
         "Play / pause" -> media(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
         "Next song" -> media(KeyEvent.KEYCODE_MEDIA_NEXT)

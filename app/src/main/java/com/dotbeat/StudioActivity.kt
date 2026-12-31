@@ -36,6 +36,7 @@ class StudioActivity : Activity() {
   private fun gallery() {
     name = ""
     page("Widgets")
+    box.addView(Nav.bar(this, 2))
     Widgets.names.forEachIndexed { i, n ->
       box.addView(ImageView(this).apply { adjustViewBounds = true; setImageBitmap(Widgets.render(this@StudioActivity, Widgets.load(this@StudioActivity, n), Widgets.isWide(n))) },
         LinearLayout.LayoutParams(if (Widgets.isWide(n)) -1 else 500, -2).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = 32 })
