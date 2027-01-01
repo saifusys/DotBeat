@@ -1,54 +1,253 @@
 name: DotBeat auto release
+
 on:
   push:
-    paths: ['*.zip']
+    paths:
+      - '*.zip'
+      - '.github/workflows/dotbeat-release.yml'
   workflow_dispatch:
-permissions: { contents: write }
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dotbeat-auto-release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     env:
       KEY: ${{ secrets.KEYSTORE_BASE64 }}
       PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
       GH_TOKEN: ${{ github.token }}
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - name: Check signing secrets
-        run: test -n "$KEY" -a -n "$PASS" || { echo "::error::A signing secret is missing"; exit 1; }
-      - name: Find and unpack the newest zip
+        shell: bash
         run: |
-          ver() { grep -oP "versionName '\K[0-9.]+" || true; }
-          BEST=""; TOP=$(cat app/build.gradle 2>/dev/null | ver)
-          for f in *.zip; do
+          set -euo pipefail
+          test -n "$KEY" || { echo "::error::Missing KEYSTORE_BASE64"; exit 1; }
+          test -n "$PASS" || { echo "::error::Missing KEYSTORE_PASSWORD"; exit 1; }
+
+      - name: Find newest supported project ZIP
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          BEST=""
+          BEST_VERSION="0"
+          BEST_ROOT=""
+          BEST_KIND=""
+
+          for f in ./*.zip; do
             [ -f "$f" ] || continue
-            V=$(unzip -p "$f" app/build.gradle 2>/dev/null | ver)
-            echo "Found $f, version ${V:-unknown}"
-            [ -n "$V" ] || continue
-            if [ "$(printf '%s\n%s\n' "${TOP:-0}" "$V" | sort -V | tail -1)" = "$V" ]; then TOP=$V; BEST=$f; fi
+            TMP="$RUNNER_TEMP/inspect-$(basename "$f" .zip)"
+            rm -rf "$TMP"
+            mkdir -p "$TMP"
+            unzip -q "$f" -d "$TMP"
+
+            ROOT=""
+            while IFS= read -r candidate; do
+              if [ -f "$candidate/app/build.gradle" ] || [ -f "$candidate/app/build.gradle.kts" ]; then
+                ROOT="$(dirname "$candidate")"
+                break
+              fi
+            done < <(find "$TMP" -maxdepth 5 \( -name settings.gradle -o -name settings.gradle.kts \) -type f | sort)
+
+            [ -n "$ROOT" ] || {
+              echo "Skipping $f: no Gradle Android app project found"
+              continue
+            }
+
+            GRADLE_FILE="$ROOT/app/build.gradle"
+            [ -f "$GRADLE_FILE" ] || GRADLE_FILE="$ROOT/app/build.gradle.kts"
+
+            V="$(grep -E 'versionName[[:space:]]*=?[[:space:]]*["'\''][0-9][0-9A-Za-z.+_-]*' "$GRADLE_FILE" \
+              | head -n1 \
+              | sed -E 's/.*versionName[[:space:]]*=?[[:space:]]*["'\'']([^"'\'']+).*/\1/' || true)"
+
+            if [ -z "$V" ]; then
+              echo "Skipping $f: could not read versionName from $GRADLE_FILE"
+              continue
+            fi
+
+            KIND="dotbeat"
+            if [ -f "$ROOT/gradle/libs.versions.toml" ] && [ -f "$ROOT/gradlew" ]; then
+              KIND="modern"
+            fi
+
+            echo "Found $f: version=$V, project=$ROOT, build=$KIND"
+
+            if [ "$BEST" = "" ] || [ "$(printf '%s\n%s\n' "$BEST_VERSION" "$V" | sort -V | tail -n1)" = "$V" ]; then
+              BEST="$f"
+              BEST_VERSION="$V"
+              BEST_ROOT="$ROOT"
+              BEST_KIND="$KIND"
+            fi
           done
-          if [ -n "$BEST" ]; then
-            rm -rf app && unzip -o "$BEST"
-            rm -f ./*.zip
-            printf '*.aar\n*.jks\nbuild/\n' > .gitignore
-            git config user.name github-actions
-            git config user.email github-actions@users.noreply.github.com
-            git add -A
-            git diff --cached --quiet || { git commit -m "Version $TOP" && git push; }
-          fi
-          echo "VERSION=$TOP" >> "$GITHUB_ENV"
-          echo "### Building DotBeat $TOP" >> "$GITHUB_STEP_SUMMARY"
-      - run: |
-          mkdir -p app/libs
-          curl -fL -o app/libs/glyph-matrix-sdk-2.0.aar https://github.com/Nothing-Developer-Programme/GlyphMatrix-Developer-Kit/raw/main/glyph-matrix-sdk-2.0.aar
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: '17' }
-      - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: '8.7' }
-      - run: VC=$((1000 + GITHUB_RUN_NUMBER)) gradle assembleRelease -x lintVitalRelease --no-daemon
-      - name: Sign and publish
+
+          [ -n "$BEST" ] || {
+            echo "::error::No ZIP contained a supported Android Gradle project with a readable versionName."
+            exit 1
+          }
+
+          echo "archive=$BEST" >> "$GITHUB_OUTPUT"
+          echo "version=$BEST_VERSION" >> "$GITHUB_OUTPUT"
+          echo "root=$BEST_ROOT" >> "$GITHUB_OUTPUT"
+          echo "kind=$BEST_KIND" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Selected source"
+            echo "- ZIP: \`$BEST\`"
+            echo "- Version: \`$BEST_VERSION\`"
+            echo "- Project layout: \`$BEST_KIND\`"
+            echo "- Project root inside ZIP: \`${BEST_ROOT#"$RUNNER_TEMP"/}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Replace repository source with selected ZIP
+        id: install
+        shell: bash
         run: |
-          echo "$KEY" | base64 -d > key.jks
-          TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
-          $TOOLS/apksigner sign --ks key.jks --ks-pass env:PASS --out "DotBeat-$VERSION.apk" app/build/outputs/apk/release/app-release-unsigned.apk
-          gh release create "v$VERSION-$GITHUB_RUN_NUMBER" "DotBeat-$VERSION.apk" --title "DotBeat $VERSION" --notes-file CHANGELOG.md
-          
+          set -euo pipefail
+          SRC='${{ steps.source.outputs.root }}'
+          ARCHIVE='${{ steps.source.outputs.archive }}'
+
+          # Preserve GitHub workflows and the selected archive; replace app source files.
+          find . -mindepth 1 -maxdepth 1 \
+            ! -name '.git' \
+            ! -name '.github' \
+            ! -name "$ARCHIVE" \
+            -exec rm -rf {} +
+
+          # Copy the project contents to repository root, not its enclosing ZIP folder.
+          cp -a "$SRC"/. .
+          rm -f "$ARCHIVE"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "Update DotBeat source to ${{ steps.source.outputs.version }}"
+            git push
+          else
+            echo "No repository source changes to commit."
+          fi
+
+      - name: Set up Java 21 for modern project
+        if: steps.source.outputs.kind == 'modern'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Java 17 for legacy project
+        if: steps.source.outputs.kind == 'dotbeat'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Download Glyph Matrix SDK for legacy DotBeat
+        if: steps.source.outputs.kind == 'dotbeat'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p app/libs
+          curl -fL --retry 3 \
+            -o app/libs/glyph-matrix-sdk-2.0.aar \
+            https://github.com/Nothing-Developer-Programme/GlyphMatrix-Developer-Kit/raw/main/glyph-matrix-sdk-2.0.aar
+
+      - name: Build modern V24 project
+        if: steps.source.outputs.kind == 'modern'
+        shell: bash
+        env:
+          STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          # V24 uses the universal flavor and its Gradle wrapper.
+          ./gradlew --no-daemon --stacktrace :app:assembleUniversalDebug
+
+      - name: Build legacy DotBeat project
+        if: steps.source.outputs.kind == 'dotbeat'
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle --version
+          gradle assembleRelease -x lintVitalRelease --no-daemon --stacktrace
+
+      - name: Find and sign APK
+        id: apk
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ '${{ steps.source.outputs.kind }}' = 'modern' ]; then
+            APK="$(find app/build/outputs/apk -type f -name '*.apk' | grep -i 'universal.*debug\\|debug.*universal' | head -n1 || true)"
+          else
+            APK="app/build/outputs/apk/release/app-release-unsigned.apk"
+          fi
+          [ -n "$APK" ] && [ -f "$APK" ] || {
+            echo "::error::APK not found after Gradle build."
+            find app/build/outputs -type f -name '*.apk' -print || true
+            exit 1
+          }
+
+          TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n1)"
+          printf '%s' "$KEY" | base64 --decode > "$RUNNER_TEMP/dotbeat-release.jks"
+          chmod 600 "$RUNNER_TEMP/dotbeat-release.jks"
+
+          ALIAS_ARGS=()
+          if [ -n "$KEY_ALIAS" ]; then ALIAS_ARGS=(--ks-key-alias "$KEY_ALIAS"); fi
+          KP="${KEY_PASSWORD:-$PASS}"
+          SIGNED="$RUNNER_TEMP/DotBeat-${{ steps.source.outputs.version }}.apk"
+
+          "$TOOLS/apksigner" sign \
+            --ks "$RUNNER_TEMP/dotbeat-release.jks" \
+            "${ALIAS_ARGS[@]}" \
+            --ks-pass env:PASS \
+            --key-pass "pass:$KP" \
+            --out "$SIGNED" "$APK"
+          "$TOOLS/apksigner" verify --verbose "$SIGNED"
+
+          echo "path=$SIGNED" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare release notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "# DotBeat ${{ steps.source.outputs.version }}"
+            echo
+            echo "Automatically built from \`${{ steps.source.outputs.archive }}\`."
+            echo
+            if [ -f CHANGELOG.md ]; then
+              cat CHANGELOG.md
+            elif [ -f DOTBEAT-INTEGRATION-STATUS.md ]; then
+              cat DOTBEAT-INTEGRATION-STATUS.md
+            else
+              echo "Source ZIP selected and built by GitHub Actions."
+            fi
+          } > "$RUNNER_TEMP/dotbeat-release-notes.md"
+
+      - name: Publish GitHub release
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="v${{ steps.source.outputs.version }}-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" '${{ steps.apk.outputs.path }}' \
+            --title "DotBeat ${{ steps.source.outputs.version }} (build $GITHUB_RUN_NUMBER)" \
+            --notes-file "$RUNNER_TEMP/dotbeat-release-notes.md"
