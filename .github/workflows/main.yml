@@ -43,7 +43,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-
           BEST=""
           BEST_VERSION="0"
           BEST_ROOT=""
@@ -56,39 +55,52 @@ jobs:
             mkdir -p "$TMP"
             unzip -q "$f" -d "$TMP"
 
+            # Prefer the ZIP root. V24 embeds the old V23 project under
+            # dotbeat-original-v23/, which must never be selected as the app.
             ROOT=""
-            while IFS= read -r candidate; do
-              if [ -f "$candidate/app/build.gradle" ] || [ -f "$candidate/app/build.gradle.kts" ]; then
-                ROOT="$(dirname "$candidate")"
-                break
-              fi
-            done < <(find "$TMP" -maxdepth 5 \( -name settings.gradle -o -name settings.gradle.kts \) -type f | sort)
+            if [ -f "$TMP/settings.gradle.kts" ] && [ -f "$TMP/app/build.gradle.kts" ]; then
+              ROOT="$TMP"
+              KIND="modern"
+              GRADLE_FILE="$ROOT/app/build.gradle.kts"
+            elif [ -f "$TMP/settings.gradle" ] && [ -f "$TMP/app/build.gradle" ]; then
+              ROOT="$TMP"
+              KIND="legacy"
+              GRADLE_FILE="$ROOT/app/build.gradle"
+            else
+              # Support ZIPs that have one enclosing project folder.
+              while IFS= read -r candidate; do
+                candidate_root="$(dirname "$candidate")"
+                if [ -f "$candidate_root/app/build.gradle.kts" ]; then
+                  ROOT="$candidate_root"
+                  KIND="modern"
+                  GRADLE_FILE="$ROOT/app/build.gradle.kts"
+                  break
+                elif [ -f "$candidate_root/app/build.gradle" ]; then
+                  ROOT="$candidate_root"
+                  KIND="legacy"
+                  GRADLE_FILE="$ROOT/app/build.gradle"
+                  break
+                fi
+              done < <(find "$TMP" -mindepth 2 -maxdepth 5 \( -name settings.gradle.kts -o -name settings.gradle \) -type f | sort)
+            fi
 
-            [ -n "$ROOT" ] || {
-              echo "Skipping $f: no Gradle Android app project found"
+            if [ -z "$ROOT" ]; then
+              echo "Skipping $f: no supported project found"
               continue
-            }
+            fi
 
-            GRADLE_FILE="$ROOT/app/build.gradle"
-            [ -f "$GRADLE_FILE" ] || GRADLE_FILE="$ROOT/app/build.gradle.kts"
-
-            V="$(grep -E 'versionName[[:space:]]*=?[[:space:]]*["'\''][0-9][0-9A-Za-z.+_-]*' "$GRADLE_FILE" \
+            V="$(grep -E 'versionName[[:space:]]*=?[[:space:]]*["'\''][0-9][^"'\'']*["'\'']' "$GRADLE_FILE" \
               | head -n1 \
-              | sed -E 's/.*versionName[[:space:]]*=?[[:space:]]*["'\'']([^"'\'']+).*/\1/' || true)"
+              | sed -E 's/.*versionName[[:space:]]*=?[[:space:]]*["'\'']([^"'\'']+)["'\''].*/\1/' || true)"
 
             if [ -z "$V" ]; then
-              echo "Skipping $f: could not read versionName from $GRADLE_FILE"
+              echo "Skipping $f: versionName not found in $GRADLE_FILE"
               continue
             fi
 
-            KIND="dotbeat"
-            if [ -f "$ROOT/gradle/libs.versions.toml" ] && [ -f "$ROOT/gradlew" ]; then
-              KIND="modern"
-            fi
+            echo "Found $f: version=$V, kind=$KIND, root=${ROOT#"$TMP"}"
 
-            echo "Found $f: version=$V, project=$ROOT, build=$KIND"
-
-            if [ "$BEST" = "" ] || [ "$(printf '%s\n%s\n' "$BEST_VERSION" "$V" | sort -V | tail -n1)" = "$V" ]; then
+            if [ -z "$BEST" ] || [ "$(printf '%s\n%s\n' "$BEST_VERSION" "$V" | sort -V | tail -n1)" = "$V" ]; then
               BEST="$f"
               BEST_VERSION="$V"
               BEST_ROOT="$ROOT"
@@ -97,7 +109,7 @@ jobs:
           done
 
           [ -n "$BEST" ] || {
-            echo "::error::No ZIP contained a supported Android Gradle project with a readable versionName."
+            echo "::error::No supported Android project ZIP with a readable versionName was found."
             exit 1
           }
 
@@ -109,26 +121,23 @@ jobs:
             echo "### Selected source"
             echo "- ZIP: \`$BEST\`"
             echo "- Version: \`$BEST_VERSION\`"
-            echo "- Project layout: \`$BEST_KIND\`"
-            echo "- Project root inside ZIP: \`${BEST_ROOT#"$RUNNER_TEMP"/}\`"
+            echo "- Project type: \`$BEST_KIND\`"
+            echo "- Selected project root: \`${BEST_ROOT#"$RUNNER_TEMP"/}\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Replace repository source with selected ZIP
-        id: install
         shell: bash
         run: |
           set -euo pipefail
           SRC='${{ steps.source.outputs.root }}'
           ARCHIVE='${{ steps.source.outputs.archive }}'
 
-          # Preserve GitHub workflows and the selected archive; replace app source files.
           find . -mindepth 1 -maxdepth 1 \
             ! -name '.git' \
             ! -name '.github' \
             ! -name "$ARCHIVE" \
             -exec rm -rf {} +
 
-          # Copy the project contents to repository root, not its enclosing ZIP folder.
           cp -a "$SRC"/. .
           rm -f "$ARCHIVE"
 
@@ -142,15 +151,15 @@ jobs:
             echo "No repository source changes to commit."
           fi
 
-      - name: Set up Java 21 for modern project
+      - name: Set up Java 21
         if: steps.source.outputs.kind == 'modern'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
 
-      - name: Set up Java 17 for legacy project
-        if: steps.source.outputs.kind == 'dotbeat'
+      - name: Set up Java 17
+        if: steps.source.outputs.kind == 'legacy'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -160,7 +169,7 @@ jobs:
         uses: android-actions/setup-android@v3
 
       - name: Download Glyph Matrix SDK for legacy DotBeat
-        if: steps.source.outputs.kind == 'dotbeat'
+        if: steps.source.outputs.kind == 'legacy'
         shell: bash
         run: |
           set -euo pipefail
@@ -174,20 +183,16 @@ jobs:
         shell: bash
         env:
           STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -euo pipefail
           chmod +x ./gradlew
-          # V24 uses the universal flavor and its Gradle wrapper.
           ./gradlew --no-daemon --stacktrace :app:assembleUniversalDebug
 
       - name: Build legacy DotBeat project
-        if: steps.source.outputs.kind == 'dotbeat'
+        if: steps.source.outputs.kind == 'legacy'
         shell: bash
         run: |
           set -euo pipefail
-          gradle --version
           gradle assembleRelease -x lintVitalRelease --no-daemon --stacktrace
 
       - name: Find and sign APK
@@ -196,7 +201,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ '${{ steps.source.outputs.kind }}' = 'modern' ]; then
-            APK="$(find app/build/outputs/apk -type f -name '*.apk' | grep -i 'universal.*debug\\|debug.*universal' | head -n1 || true)"
+            APK="$(find app/build/outputs/apk -type f -name '*.apk' | grep -i 'universal.*debug\|debug.*universal' | head -n1 || true)"
           else
             APK="app/build/outputs/apk/release/app-release-unsigned.apk"
           fi
@@ -222,7 +227,6 @@ jobs:
             --key-pass "pass:$KP" \
             --out "$SIGNED" "$APK"
           "$TOOLS/apksigner" verify --verbose "$SIGNED"
-
           echo "path=$SIGNED" >> "$GITHUB_OUTPUT"
 
       - name: Prepare release notes
@@ -232,7 +236,7 @@ jobs:
           {
             echo "# DotBeat ${{ steps.source.outputs.version }}"
             echo
-            echo "Automatically built from \`${{ steps.source.outputs.archive }}\`."
+            echo "Built from \`${{ steps.source.outputs.archive }}\`."
             echo
             if [ -f CHANGELOG.md ]; then
               cat CHANGELOG.md
