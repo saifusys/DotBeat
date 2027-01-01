@@ -138,7 +138,11 @@ jobs:
             ! -name "$ARCHIVE" \
             -exec rm -rf {} +
 
-          cp -a "$SRC"/. .
+          # Import project source but keep this repository's workflows intact.
+          # ZIP-provided .github/workflows files would require extra token permissions.
+          find "$SRC" -mindepth 1 -maxdepth 1 ! -name '.github' \\
+            -exec cp -a {} . \\
+            ;
           rm -f "$ARCHIVE"
 
           git config user.name "github-actions[bot]"
