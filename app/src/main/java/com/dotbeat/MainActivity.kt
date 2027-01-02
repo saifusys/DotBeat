@@ -228,7 +228,7 @@ class MainActivity : Activity() {
     if (name.isEmpty() || name in listOf("Lyrics", "Clock", "Visualizer")) box.addView(Preview(this), LinearLayout.LayoutParams(-1, 620))
     when (name) {
       "" -> {
-        text("Made by Saifudheen  \u2022  21.0", 13f, Color.GRAY)
+        text("Made by Saifudheen  \u2022  25.0", 13f, Color.GRAY)
         brightness()
         toggle("Glyph output off", "off", false)
         val status = text("", 13f, Color.GRAY)
@@ -273,7 +273,22 @@ class MainActivity : Activity() {
         cycle("Text", "nstyle", listOf("App + sender", "App only", "Sender only", "Sender + message"))
         cycle("Border", "nframe", listOf("None", "Ring", "Blinking ring"))
       }
-      "Essential Key" -> keys()
+      "Essential Key" -> {
+        keys()
+        text("Essential Space", 20f)
+        text("To stop it taking your presses, turn it off in app settings. If Android will not allow that, run the copied commands in a Shizuku shell. Use 'enable' to turn it back on.", 13f, Color.GRAY)
+        listOf("com.nothing.ntessentialspace", "com.nothing.ntessentialrecorder").forEach { pkg ->
+          button("App settings: " + pkg.substringAfterLast('.')) {
+            try { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$pkg"))) }
+            catch (e: Exception) { Toast.makeText(this, "Not found on this phone", Toast.LENGTH_SHORT).show() }
+          }
+        }
+        button("Copy Shizuku commands") {
+          getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("cmd",
+            "pm disable-user --user 0 com.nothing.ntessentialspace\npm disable-user --user 0 com.nothing.ntessentialrecorder"))
+          Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
+        }
+      }
       "My content" -> {
         field("Custom text", "custom", "Save text"); show(12)
         button("Pick image, GIF or video") { pick(7) }

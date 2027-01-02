@@ -6,14 +6,14 @@ import android.widget.*
 
 // Bottom tabs. Long-press a tab to reorder, hide or open it first.
 object Nav {
-  val names = listOf("Glyph", "AI", "Widgets", "Music")
-  private val screens = listOf(MainActivity::class.java, AssistantActivity::class.java, StudioActivity::class.java, MusicActivity::class.java)
+  val names = listOf("Glyph", "AI", "Widgets")
+  private val screens = listOf(MainActivity::class.java, AssistantActivity::class.java, StudioActivity::class.java)
 
-  fun go(a: Activity, i: Int) = a.startActivity(Intent(a, screens[i]).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+  fun go(a: Activity, i: Int) { if (i in screens.indices) a.startActivity(Intent(a, screens[i]).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)) }
 
   fun bar(a: Activity, here: Int): LinearLayout {
     val p = Shared.prefs(a)
-    val order = p.getString("tabs", "0123")!!.map { it - '0' }
+    val order = p.getString("tabs", "0123")!!.map { it - '0' }.filter { it in names.indices }
     return LinearLayout(a).apply {
       setBackgroundColor(Color.BLACK)
       order.forEach { i ->
@@ -28,7 +28,7 @@ object Nav {
                 0 -> p.edit().putInt("startTab", i).apply()
                 1 -> if (at > 0) { list.removeAt(at); list.add(at - 1, i) }
                 2 -> if (i != 0) list.remove(i)
-                else -> (0..3).forEach { if (it !in list) list.add(it) }
+                else -> names.indices.forEach { if (it !in list) list.add(it) }
               }
               p.edit().putString("tabs", list.joinToString("")).apply(); a.recreate()
             }.show(); true

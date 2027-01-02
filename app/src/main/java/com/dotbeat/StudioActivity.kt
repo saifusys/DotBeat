@@ -13,6 +13,8 @@ class StudioActivity : Activity() {
   private var layers = mutableListOf<Layer>()
   private var sel = 0
   private var preview: ImageView? = null
+  private val undo = ArrayDeque<String>()
+  private var scroller: ScrollView? = null
 
   override fun onCreate(b: Bundle?) { super.onCreate(b); gallery() }
   @Deprecated("Deprecated in Java")
@@ -50,13 +52,16 @@ class StudioActivity : Activity() {
   }
 
   private fun save() {
+    val before = Shared.prefs(this).getString("wd_$name", null) ?: Widgets.preset(name)
+    if (before != undo.lastOrNull()) { undo.addLast(before); if (undo.size > 30) undo.removeFirst() }
     Shared.prefs(this).edit().putString("wd_$name", layers.joinToString("~") { it.save() }).apply()
     preview?.setImageBitmap(Widgets.render(this, layers, Widgets.isWide(name), sel))
     Widgets.refresh(this, true)
   }
 
   private fun studio() {
-    page("Studio: $name")
+    val at = scroller?.scrollY ?: 0
+    box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(40, 16, 40, 100) }
     val view = ImageView(this).apply { adjustViewBounds = true }
     preview = view
     view.setOnTouchListener { v, e ->
@@ -64,7 +69,24 @@ class StudioActivity : Activity() {
       layers.getOrNull(sel)?.let { it.x = e.x * (if (Widgets.isWide(name)) 200 else 100) / v.width; it.y = e.y * 100 / v.height; save() }
       true
     }
-    box.addView(view, LinearLayout.LayoutParams(-1, -2))
+    val sv = ScrollView(this).apply { addView(box) }
+    scroller = sv
+    setContentView(LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK); setPadding(0, 90, 0, 0)
+      addView(view, LinearLayout.LayoutParams(if (Widgets.isWide(name)) -1 else 520, -2).apply { setMargins(40, 0, 40, 16); gravity = Gravity.CENTER_HORIZONTAL })
+      addView(sv, LinearLayout.LayoutParams(-1, 0, 1f))
+    })
+    sv.post { sv.scrollTo(0, at) }
+    val chips = LinearLayout(this)
+    layers.forEachIndexed { i, item ->
+      chips.addView(Button(this).apply { text = "${i + 1} ${item.t}"; isAllCaps = false; setTextColor(if (i == sel) Color.RED else Color.WHITE)
+        setBackgroundColor(Color.rgb(30, 30, 30)); setOnClickListener { sel = i; studio() } }, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = 8 })
+    }
+    box.addView(HorizontalScrollView(this).apply { addView(chips) })
+    button("Undo") { undo.removeLastOrNull()?.let { Shared.prefs(this).edit().putString("wd_$name", it).apply(); layers = Widgets.load(this, name); sel = layers.lastIndex; Widgets.refresh(this, true); studio() } }
+    val tap = Shared.prefs(this).getInt("tap_$name", 0) % Widgets.taps.size
+    button("When tapped: ${Widgets.taps[tap]}") { Shared.prefs(this).edit().putInt("tap_$name", (tap + 1) % Widgets.taps.size).apply(); Widgets.refresh(this, true); studio() }
+    button("Add picture") { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), 4) }
     val l = layers.getOrNull(sel)
     box.addView(TextView(this).apply { setTextColor(Color.GRAY); text = if (l == null) "Add a layer" else "Layer ${sel + 1} of ${layers.size}: ${l.t}. Drag on the preview to move it." })
     button("Add layer") {
@@ -76,7 +98,10 @@ class StudioActivity : Activity() {
       }.show()
     }
     if (l != null) {
-      button("Next layer") { sel = (sel + 1) % layers.size; save(); studio() }
+      slider("Rotation", l.r, 360) { l.r = it }
+      slider("Corner roundness", l.q, 50) { l.q = it }
+      button("Gradient: ${if (l.g < 0) "off" else Widgets.colors[l.g % 8]}") { l.g = if (l.g >= 7) -1 else l.g + 1; save(); studio() }
+      button("Shadow: ${if (l.sh == 1) "on" else "off"}") { l.sh = 1 - l.sh; save(); studio() }
       if (l.t == "text" || l.t == "dot") {
         val edit = EditText(this).apply { setText(l.v); setTextColor(Color.WHITE) }
         box.addView(edit)
@@ -98,10 +123,19 @@ class StudioActivity : Activity() {
     button("Copy design to share") { clip.setPrimaryClip(ClipData.newPlainText("widget", layers.joinToString("~") { it.save() })) }
     button("Paste a design") {
       val s = clip.primaryClip?.getItemAt(0)?.text?.toString() ?: ""
-      if (s.split("~").all { it.split("|").size == 10 }) { Shared.prefs(this).edit().putString("wd_$name", s).apply(); layers = Widgets.load(this, name); sel = layers.lastIndex; save(); studio() }
+      if (s.split("~").all { it.split("|").size >= 10 }) { Shared.prefs(this).edit().putString("wd_$name", s).apply(); layers = Widgets.load(this, name); sel = layers.lastIndex; save(); studio() }
     }
     button("Reset") { Shared.prefs(this).edit().remove("wd_$name").apply(); layers = Widgets.load(this, name); sel = layers.lastIndex; save(); studio() }
     preview?.setImageBitmap(Widgets.render(this, layers, Widgets.isWide(name), sel))
+  }
+
+  override fun onActivityResult(request: Int, result: Int, data: Intent?) {
+    val uri = data?.data ?: return
+    if (request != 4) return
+    val file = "img_${System.currentTimeMillis()}"
+    contentResolver.openInputStream(uri)?.use { i -> java.io.File(filesDir, file).outputStream().use { i.copyTo(it) } }
+    val wide = Widgets.isWide(name)
+    layers.add(Layer("image", if (wide) 100f else 50f, 50f, 0f, 60f, 60f, 4, 100, 0, file)); sel = layers.lastIndex; save(); studio()
   }
 
   private fun slider(label: String, value: Float, max: Int, set: (Float) -> Unit) {

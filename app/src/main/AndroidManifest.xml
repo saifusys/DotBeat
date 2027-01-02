@@ -9,8 +9,8 @@
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA"/>
   <queries><intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent><intent><action android:name="android.intent.action.TTS_SERVICE"/></intent></queries>
   <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
-  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
-  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+  
+  
   <application android:label="DotBeat" android:networkSecurityConfig="@xml/net" android:icon="@mipmap/ic_launcher">
     <activity android:name=".MainActivity" android:exported="true" android:theme="@style/App">
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
@@ -176,7 +176,8 @@
 <receiver android:name=".Custom3Widget" android:label="DotBeat Custom3" android:exported="true"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/w_custom3"/></receiver>
 <activity android:name=".StudioActivity" android:theme="@style/App"/>
 <activity android:name=".AssistantActivity" android:theme="@style/App" android:exported="true" android:launchMode="singleTop" android:showWhenLocked="true" android:windowSoftInputMode="adjustResize"><intent-filter><action android:name="android.intent.action.ASSIST"/><category android:name="android.intent.category.DEFAULT"/></intent-filter></activity>
-<activity android:name=".MusicActivity" android:theme="@style/App"/>
-<service android:name=".MusicService" android:foregroundServiceType="mediaPlayback"/>
+
+
+
 </application>
 </manifest>
